@@ -224,6 +224,54 @@ lab:
 | `expect.manual: true` | No automatic detection: the learner clicks "I have done this". Only for things the lab cannot observe (for example, looking at the Preview tab). |
 | `wait` | Seconds to keep retrying `expect.test` (clusters need time to settle). |
 | `note` | Shown after completion. Point at the interesting part of the output, or at the live picture. |
+| `predict` | Optional "predict first" question, see below. |
+
+**Predict first.** People remember a result much better when they committed
+to a guess before seeing it, especially a wrong guess. A step can ask for one:
+
+```yaml
+    - do: "Stop `web1`."
+      predict:
+        question: "What will happen to the `web1` card in the picture?"
+        options:
+          - text: "It disappears"
+          - text: "It turns grey, but stays"
+            correct: true
+          - text: "Nothing changes"
+        explain: "Optional. One or two sentences on why, shown with the result."
+      command: docker stop web1
+```
+
+The command stays hidden until the learner has picked an option. When the step
+is done, the lab shows what they expected next to what happened; the lab's
+closing line says how many outcomes they predicted correctly. Predictions are
+never graded and never leave the learner's computer.
+
+- Use them where beginners **reliably guess wrong** (a stopped container is
+  not deleted; a Pod of a Deployment comes back; an environment variable does
+  not follow its ConfigMap). One to three per level is plenty: a prediction on
+  every step becomes a chore.
+- 2 to 4 options, exactly one `correct: true`. Every wrong option is something
+  a beginner really believes. Do not always put the right answer in the same place.
+- Ask about something the learner will **see** in the output or in the picture.
+- Word it so that it is true whatever else is running in the learner's lab:
+  ask "will `docker ps` list this container?", not "will the list be empty?".
+
+The same works inside a scene: give a step an `ask` (same fields as `predict`,
+without `explain`) and the animation pauses before that step until the learner
+has answered.
+
+```yaml
+    - say: "`docker stop` asks the program to shut down. The container still exists."
+      ask:
+        question: "The next command is `docker stop`. What will it do to the container?"
+        options:
+          - text: "Delete it, files included"
+          - text: "End its program; the container itself stays"
+            correct: true
+      do:
+        - set: {id: ctr, state: stopped}
+```
 
 Rules:
 
@@ -556,6 +604,7 @@ see them, open `http://localhost:4600/#/scenes/<level-id>` (for example
 - [ ] Every command and option that appears in a lab or an exam was explained in a lesson.
 - [ ] Every theory lesson has a scene that shows a mechanism in 4 to 7 steps.
 - [ ] Labs end with a "your turn" step; files are created with `file:`.
+- [ ] One to three "predict first" questions sit where beginners usually guess wrong.
 - [ ] Exam: 22 to 24 questions, difficulty never decreases, at least 4 tasks
       (one of them troubleshooting from Level 2 on), every question has `explain`.
 - [ ] Nothing depends on the learner's lab being empty; everything is named.

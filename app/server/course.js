@@ -166,6 +166,7 @@ function checkScene(scene, where, problems) {
   if (!Array.isArray(scene.steps) || scene.steps.length < 2) return err('needs at least 2 steps');
   scene.steps.forEach((step, i) => {
     if (!step.say) err(`step ${i + 1} is missing "say"`);
+    if (step.ask) buildPrediction(step.ask, `step ${i + 1} ask`, err);
     for (const action of step.do || []) {
       const [verb] = Object.keys(action);
       const arg = action[verb];
@@ -183,6 +184,20 @@ function checkScene(scene, where, problems) {
   });
 }
 
+/** A "predict first" question: one sentence and 2 to 4 options, exactly one of them correct. */
+function buildPrediction(raw, at, err) {
+  const opts = Array.isArray(raw?.options) ? raw.options : [];
+  if (!raw?.question) err(`${at}: a prediction needs a "question"`);
+  if (opts.length < 2 || opts.length > 4) err(`${at}: a prediction needs 2 to 4 options (found ${opts.length})`);
+  if (opts.some((o) => !o || typeof o.text !== 'string')) err(`${at}: every prediction option needs "text"`);
+  if (opts.filter((o) => o && o.correct === true).length !== 1) err(`${at}: exactly one prediction option must have correct: true`);
+  return {
+    questionHtml: mdInline(raw?.question),
+    options: opts.map((o) => ({ html: mdInline(o?.text), correct: o?.correct === true })),
+    explainHtml: md(raw?.explain),
+  };
+}
+
 function buildScene(scene) {
   return {
     title: scene.title || '',
@@ -190,7 +205,11 @@ function buildScene(scene) {
     boxes: scene.boxes || [],
     nodes: scene.nodes || [],
     links: scene.links || [],
-    steps: scene.steps.map((s) => ({ say: mdInline(s.say), do: s.do || [] })),
+    steps: scene.steps.map((s) => ({
+      say: mdInline(s.say),
+      do: s.do || [],
+      ask: s.ask ? buildPrediction(s.ask, 'scene', () => {}) : null,
+    })),
   };
 }
 
@@ -222,6 +241,7 @@ function buildLab(lab, where, problems) {
       wait: Number(s.wait || 0),
       solution: s.solution || null,
       noteHtml: md(s.note),
+      predict: s.predict ? buildPrediction(s.predict, at, err) : null,
     };
   });
   return { introHtml: md(lab.intro), setup: lab.setup || null, steps };

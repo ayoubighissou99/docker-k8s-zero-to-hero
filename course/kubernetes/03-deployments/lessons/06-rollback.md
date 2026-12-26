@@ -79,6 +79,13 @@ lab:
     kubectl rollout status deployment/web --timeout=90s >/dev/null 2>&1 || true
   steps:
     - do: "Ship a version that cannot work: an image tag that does not exist. Then look at the card `web` and the Pod tiles."
+      predict:
+        question: "This image tag does not exist. What happens to the Pods that are serving users right now?"
+        options:
+          - text: "They are replaced, so the app goes down"
+          - text: "They keep running: the rollout stops at the first broken Pod"
+            correct: true
+          - text: "Kubernetes refuses the command"
       command: kubectl set image deployment/web nginx=nginx:1.99-doesnotexist
       expect:
         test: |

@@ -202,6 +202,14 @@ lab:
           [ "$(kubectl get configmap shop-live -o jsonpath='{.data.GREETING}')" = Bonjour ]
       note: "`configmap/shop-live configured`. The ConfigMap has the new value. And the running Pod?"
     - do: "Read the log again. The file does not change at once: repeat the command every few seconds until the line shows `file: Bonjour`. It can take a minute or two."
+      predict:
+        question: "You changed the greeting in the ConfigMap. The running Pod reads it twice: as an environment variable and as a mounted file. Which one shows the new value, without a restart?"
+        options:
+          - text: "Both"
+          - text: "Only the mounted file"
+            correct: true
+          - text: "Only the environment variable"
+          - text: "Neither"
       command: kubectl logs deploy/shop-live --tail=2
       expect:
         cmd: '^(kubectl|k) logs\b.*\bshop-live\b'

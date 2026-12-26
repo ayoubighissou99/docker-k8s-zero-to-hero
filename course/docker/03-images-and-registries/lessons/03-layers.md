@@ -63,6 +63,12 @@ lab:
         cmd: '^docker (image )?inspect\b.*\bnginx:1\.27-alpine\b'
       note: "Under `Layers` there is one `sha256:…` line per layer. Every layer has its own digest, so the engine can recognise a layer it already has."
     - do: "Pull a close relative: the same nginx without its extra modules. Watch what is downloaded."
+      predict:
+        question: "You already have `nginx:1.27-alpine`. How much will Docker download for `nginx:1.27-alpine-slim`?"
+        options:
+          - text: "The whole image again"
+          - text: "Almost nothing: its layers are already here"
+            correct: true
       command: docker pull nginx:1.27-alpine-slim
       expect:
         cmd: '^docker (image )?pull\b.*\bnginx:1\.27-alpine-slim\b'

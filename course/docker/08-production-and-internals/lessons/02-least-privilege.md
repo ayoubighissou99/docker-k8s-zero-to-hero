@@ -106,6 +106,12 @@ lab:
         cmd: '^docker (container )?run\b.*(--user|-u)[ =]1234(:1234)?\b.*\bsafe(:latest)?$'
       note: "`uid=1234 gid=1234`, without a name, and the app still works. For the kernel a user is only a number. Some platforms start every container with a number of their own choosing, so an image should not depend on one particular user."
     - do: "Now make the container's filesystem read-only."
+      predict:
+        question: "This app writes a small file under `/tmp` when it starts. What happens when you run it with `--read-only`?"
+        options:
+          - text: "It works: `/tmp` is always writable"
+          - text: "It fails: `/tmp` is read-only too"
+            correct: true
       command: docker run --rm --read-only safe
       expect:
         cmd: '^docker (container )?run\b.*--read-only\b.*\bsafe(:latest)?$'

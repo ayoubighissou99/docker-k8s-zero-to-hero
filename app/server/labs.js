@@ -27,7 +27,7 @@ function stepsDone(level, lesson) {
 export async function open(level, lesson, { reset = false, ready = true } = {}) {
   const k = key(level, lesson);
   const p = progress.lesson(level.id, lesson.id);
-  if (reset) { p.steps = []; p.done = false; clocks.delete(k); progress.save(); }
+  if (reset) { p.steps = []; p.done = false; p.predictions = {}; clocks.delete(k); progress.save(); }
   if (!ready) return { steps: stepsDone(level, lesson), waiting: true };
   const fresh = !clocks.has(k);
   if (fresh) {
@@ -72,6 +72,17 @@ export async function check(level, lesson, index, { confirm = false } = {}) {
     progress.save();
   }
   return { ok, steps: stepsDone(level, lesson), noteHtml: ok ? step.noteHtml : '' };
+}
+
+/** Remember what the learner predicted for a step. The first guess is the one that counts. */
+export function predict(level, lesson, index, choice) {
+  const step = lesson.lab?.steps[index];
+  if (!step?.predict || !Number.isInteger(choice) || choice < 0 || choice >= step.predict.options.length) return { ok: false };
+  const p = progress.lesson(level.id, lesson.id);
+  p.predictions ||= {};
+  if (p.predictions[index] == null) p.predictions[index] = choice;
+  progress.save();
+  return { ok: true, choice: p.predictions[index] };
 }
 
 /** "Create this file for me" button on a lab step. */

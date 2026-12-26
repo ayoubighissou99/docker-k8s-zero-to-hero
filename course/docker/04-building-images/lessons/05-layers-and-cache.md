@@ -119,6 +119,14 @@ lab:
         test: |
           grep -q 'from version 2 of' ~/hello-app/app.py
     - do: "Build the changed app as `hello-app:1.1`. Watch which steps are `CACHED` and which are not."
+      predict:
+        question: "You changed one line of the app's source code. Which build steps have to run again?"
+        options:
+          - text: "Only the step that copies the code"
+          - text: "The copy step and every step after it"
+            correct: true
+          - text: "Every step, starting with `FROM`"
+        explain: "A changed layer invalidates everything built on top of it. That is why the order of instructions in a Dockerfile matters so much."
       command: docker build -t hello-app:1.1 ~/hello-app
       expect:
         cmd: '^docker (image |buildx )?build\b.*\bhello-app:1\.1\b'

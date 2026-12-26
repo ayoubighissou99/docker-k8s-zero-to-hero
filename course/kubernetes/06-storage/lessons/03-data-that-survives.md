@@ -163,6 +163,12 @@ lab:
           kubectl get pods -l app=notes -o jsonpath='{.items[0].metadata.uid}' > ~/.zero-to-hero/tmp/k8s-06-notes-pod.uid
       wait: 120
     - do: "Read the note from the Deployment's Pod. `deploy/notes` means: any Pod of the Deployment `notes`."
+      predict:
+        question: "The Pod that wrote `note.txt` has been deleted and replaced by a new one. Will the new Pod find the file?"
+        options:
+          - text: "No: files die with their Pod"
+          - text: "Yes: the file is on the claim's volume, not in the Pod"
+            correct: true
       command: kubectl exec deploy/notes -- cat /data/note.txt
       expect:
         cmd: '^(kubectl|k) exec\b.*\bnotes\b.*\bcat\b'

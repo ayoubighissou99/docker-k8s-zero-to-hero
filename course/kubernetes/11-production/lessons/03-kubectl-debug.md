@@ -46,6 +46,12 @@ lab:
     kubectl wait pod/whoami -n toolbox --for=condition=Ready --timeout=90s >/dev/null 2>&1 || true
   steps:
     - do: "Try the tool you know: run `ls` inside the container with `kubectl exec`."
+      predict:
+        question: "The image of this Pod contains only the app itself: no shell, no tools. What happens when you ask it to run `ls`?"
+        options:
+          - text: "It lists the files, as usual"
+          - text: "It fails: there is no `ls` program inside the container"
+            correct: true
       command: kubectl exec whoami -n toolbox -- ls /
       expect:
         cmd: '^(kubectl|k) (?=.*\btoolbox\b).*\bexec\b.*\bwhoami\b'

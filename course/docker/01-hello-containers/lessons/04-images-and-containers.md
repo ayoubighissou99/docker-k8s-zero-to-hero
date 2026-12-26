@@ -61,6 +61,13 @@ lab:
           [ "$(docker inspect -f '{{.State.Running}}' web1 2>/dev/null)" = true ]
       note: "The long line it printed is the new container's unique ID. This time nothing was downloaded: the image was already here."
     - do: "Start a **second** container from the very same image."
+      predict:
+        question: "You already have one container made from `nginx`. To start a second one, will Docker download the image again?"
+        options:
+          - text: "Yes: every container needs its own copy of the image"
+          - text: "No: both containers start from the same image"
+            correct: true
+        explain: "An image is a read-only template, so any number of containers can share it. Each container only adds its own thin writable layer."
       command: docker run -d --name web2 nginx
       expect:
         test: |

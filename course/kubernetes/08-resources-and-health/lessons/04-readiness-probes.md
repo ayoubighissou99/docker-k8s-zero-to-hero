@@ -178,6 +178,13 @@ lab:
       wait: 90
       note: "After three failed probes (about 15 seconds) the Pod was marked not ready, and the Service in the Cluster view now shows **→ 2 pods**."
     - do: "List the Pods of the Deployment."
+      predict:
+        question: "One Pod now fails its readiness probe. What does Kubernetes do with it?"
+        options:
+          - text: "It restarts the container"
+          - text: "It deletes the Pod and creates a new one"
+          - text: "It leaves the Pod running but stops sending it traffic"
+            correct: true
       command: kubectl get pods -l app=shop
       expect:
         cmd: '^(kubectl|k) get (pods?|po)\b.*(-l|--selector)[ =]?app=shop\b'

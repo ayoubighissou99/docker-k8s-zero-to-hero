@@ -58,6 +58,12 @@ lab:
     kubectl delete deployment plain batch --ignore-not-found >/dev/null 2>&1
   steps:
     - do: "Taint `k3d-lab-agent-1`. The taint has the key `dedicated`, the value `batch` and the effect `NoSchedule`."
+      predict:
+        question: "Pods are already running on this node. What does a `NoSchedule` taint do to them?"
+        options:
+          - text: "They are evicted at once"
+          - text: "Nothing: the taint only keeps new Pods away"
+            correct: true
       command: kubectl taint nodes k3d-lab-agent-1 dedicated=batch:NoSchedule
       expect:
         test: |

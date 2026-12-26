@@ -64,6 +64,13 @@ lab:
         cmd: '^(kubectl|k) get (pods?|po)\b.*(-o ?wide|--output[= ]wide)'
       note: "Three Pods, three different addresses that start with `10.42.`. Write down one name and its IP, or just keep them on screen."
     - do: "Now make all three Pods die, the way a crash or a new version would. The Deployment replaces them at once."
+      predict:
+        question: "You are about to delete every Pod of the Deployment `whoami`. A minute later, how many `whoami` Pods will be running?"
+        options:
+          - text: "None"
+          - text: "The same number as before: the Deployment replaces them"
+            correct: true
+          - text: "The same Pods as before: Pods of a Deployment cannot be deleted"
       command: kubectl delete pods -l app=whoami
       expect:
         cmd: '^(kubectl|k) delete (pods?|po)\b.*whoami'

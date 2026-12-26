@@ -76,6 +76,12 @@ lab:
           docker exec web cat /usr/share/nginx/html/index.html 2>/dev/null | grep -q 'Hello from inside'
       note: "You changed a file of a running container. The change lives in this container only: the `nginx` image is untouched."
     - do: "Leave the shell by typing `exit`, then list the running containers."
+      predict:
+        question: "You just typed `exit` in a shell that `docker exec` opened inside `web`. Is `web` still running?"
+        options:
+          - text: "No: `exit` stops the container, as in the previous lesson"
+          - text: "Yes: `exit` only ended the extra shell"
+            correct: true
       command: docker ps
       expect:
         cmd: '^docker (ps|container (ls|list))\b'

@@ -152,8 +152,15 @@ function renderLab(lesson) {
         h('button', { class: 'chip-btn', title: 'Clear this lab and start it again', onclick: restart, html: `${icon('replay')} Start over` })),
       lesson.lab.introHtml ? h('div', { class: 'lab-intro', html: lesson.lab.introHtml }) : null,
       h('ol', { class: 'lab-steps' }, steps.map((s, k) => stepEl(s, k, active))),
-      active < 0 ? h('div', { class: 'lab-done', html: `${icon('check')} <span><b>Lab complete.</b> Everything above happened for real in your lab: look at the picture on the right.</span>` }) : null,
+      active < 0 ? h('div', { class: 'lab-done', html: `${icon('check')} <span><b>Lab complete.</b> Everything above happened for real in your lab: look at the picture on the right.${predictionScore()}</span>` }) : null,
     );
+  };
+
+  const predictionScore = () => {
+    const made = steps.filter((s) => s.predict && s.predict.choice != null);
+    if (!made.length) return '';
+    const right = made.filter((s) => s.predict.options[s.predict.choice].correct).length;
+    return ` You predicted ${right} of ${made.length} outcome${made.length === 1 ? '' : 's'} correctly.`;
   };
 
   const stepEl = (s, k, active) => {
@@ -166,12 +173,16 @@ function renderLab(lesson) {
           h('button', { class: 'chip-btn', title: 'Open the Files window', onclick: () => openFiles(s.file.path), html: icon('folder') })),
         h('pre', {}, s.file.content)));
     }
-    if (s.command) {
+    // "Predict first": commit to a guess, then run the command and compare.
+    const guessed = s.predict && s.predict.choice != null;
+    const mustGuess = !!s.predict && k === active && !guessed;
+    if (s.predict && (k === active || guessed)) what.append(predictionEl(s, k, mustGuess));
+    if (s.command && !mustGuess) {
       what.append(h('button', { class: 'cmd', title: 'Click to type this into the terminal (then press Enter there)', onclick: () => terminal.type(s.command) },
         h('span', { class: 'prompt' }, '$'), h('span', { class: 'text' }, s.command), h('span', { class: 'hint' }, 'click to type')));
     }
     if (s.done && s.noteHtml) what.append(h('div', { class: 'step-note', html: s.noteHtml }));
-    if (k === active) {
+    if (k === active && !mustGuess) {
       const actions = h('div', { class: 'step-actions' });
       if (s.manual) actions.append(h('button', { class: 'btn small primary', onclick: () => check(true), html: `${icon('tick')} I have done this` }));
       else actions.append(h('span', { class: 'step-wait' }, h('span', { class: 'spin' }), s.file && !s.command ? 'Press “Create this file” above (or write it yourself with the Files button)…' : 'Waiting for you to do this in the terminal…'),
@@ -184,6 +195,34 @@ function renderLab(lesson) {
     }
     return h('li', { class: `lab-step ${cls}` }, h('span', { class: 'mark', html: s.done ? icon('tick') : String(k + 1) }), what);
   };
+
+  const predictionEl = (s, k, mustGuess) => {
+    const pr = s.predict;
+    if (mustGuess) {
+      return h('div', { class: 'predict' },
+        h('div', { class: 'predict-head', html: `${icon('bulb')} Predict first` }),
+        h('div', { class: 'predict-q', html: pr.questionHtml }),
+        h('div', { class: 'predict-opts' }, pr.options.map((o, idx) => h('button', { class: 'predict-opt', onclick: () => guess(k, idx), html: o.html }))));
+    }
+    const chosen = pr.options[pr.choice];
+    const right = pr.options.find((o) => o.correct);
+    if (!s.done) {
+      return h('div', { class: 'predict waiting' },
+        h('div', { class: 'predict-q', html: pr.questionHtml }),
+        h('div', { class: 'predict-pick', html: `${icon('target')} <span>Your prediction: <b>${chosen.html}</b>. Now do the step and watch the picture on the right.</span>` }));
+    }
+    return h('div', { class: `predict ${chosen.correct ? 'right' : 'wrong'}` },
+      h('div', { class: 'predict-pick', html: chosen.correct
+        ? `${icon('check')} <span>You predicted it: <b>${chosen.html}</b></span>`
+        : `${icon('bulb')} <span>You expected: <b>${chosen.html}</b><br>What happened: <b>${right.html}</b></span>` }),
+      pr.explainHtml ? h('div', { class: 'predict-why', html: pr.explainHtml }) : null);
+  };
+
+  function guess(k, idx) {
+    steps[k].predict.choice = idx;
+    draw();
+    post('/api/lab/predict', { level: level.id, lesson: lesson.id, step: k, choice: idx }).catch(() => {});
+  }
 
   const apply = (res) => {
     let changed = false;
@@ -229,7 +268,7 @@ function renderLab(lesson) {
   async function restart() {
     if (!(await confirmDialog({ title: 'Start this lab again?', text: 'The steps are cleared and the lab is prepared again. Things you created elsewhere are not touched.', yes: 'Start over' }))) return;
     await post('/api/lab/open', { level: level.id, lesson: lesson.id, reset: true }).catch((e) => toast(e.message, 'bad'));
-    steps.forEach((s) => { s.done = false; s.noteHtml = ''; });
+    steps.forEach((s) => { s.done = false; s.noteHtml = ''; if (s.predict) s.predict.choice = null; });
     lesson.done = false;
     draw();
   }

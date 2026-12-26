@@ -57,10 +57,17 @@ lab:
           docker ps -a --format '{{.Image}}' | grep -q '^hello-world'
       note: "Read the message it printed: it lists the very steps Docker took. Now look at the right-hand panel: an image and a (stopped) container appeared."
     - do: "List the containers that are running right now."
+      predict:
+        question: "A moment ago the `hello-world` container printed its message. Will `docker ps` list it?"
+        options:
+          - text: "Yes: it was created only a moment ago"
+          - text: "No: its program has ended, and `docker ps` only lists running containers"
+            correct: true
+          - text: "No: Docker deleted the container when it finished"
       command: docker ps
       expect:
         cmd: '^docker (ps|container (ls|list))$'
-      note: "Empty! `hello-world` printed its message and ended, so its container stopped. `docker ps` only shows **running** containers."
+      note: "No `hello-world` in the list (in a brand-new lab the list is completely empty). It printed its message and ended, so its container stopped, and `docker ps` only shows **running** containers."
     - do: "Now list **all** containers, including stopped ones."
       command: docker ps -a
       expect:

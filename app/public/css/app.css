@@ -332,6 +332,29 @@ a.level-card:hover { text-decoration: none; border-color: var(--accent); transfo
 .lab-done { margin: 2px 8px 10px; padding: 10px 12px; border-radius: 9px; background: var(--ok-soft); color: var(--text); font-size: 13.5px; display: flex; gap: 9px; align-items: center; }
 .lab-done svg { color: var(--ok); font-size: 18px; }
 
+/* predict first */
+.predict { margin: 8px 0 4px; padding: 10px 12px; border-radius: 10px; border: 1px dashed var(--kube); background: color-mix(in srgb, var(--kube) 9%, transparent); font-size: 13.5px; }
+.predict-head { display: flex; align-items: center; gap: 7px; color: var(--kube); font-size: 11.5px; font-weight: 700; letter-spacing: 0.07em; text-transform: uppercase; margin-bottom: 5px; }
+.predict-head svg { font-size: 15px; }
+.predict-q { font-weight: 600; margin-bottom: 8px; }
+.predict-opts, .scene-ask { display: flex; flex-direction: column; gap: 6px; }
+.scene-ask { margin-top: 9px; }
+.predict-opt { text-align: left; padding: 7px 11px; border-radius: 8px; border: 1px solid var(--line-2); background: var(--panel); color: var(--text); font-size: 13.5px; line-height: 1.4; }
+.predict-opt:hover:not([disabled]) { border-color: var(--kube); }
+.predict-opt[disabled] { cursor: default; }
+.predict-opt.right { border-color: var(--ok); background: var(--ok-soft); }
+.predict-opt.wrong { border-color: var(--warn); background: var(--warn-soft); }
+.predict-opt code, .predict code { background: var(--code-bg); border: 1px solid var(--line); border-radius: 5px; padding: 0 5px; font-size: 0.88em; }
+.predict.waiting { border-style: solid; }
+.predict.waiting .predict-q { font-weight: 500; color: var(--muted); margin-bottom: 5px; }
+.predict.right { border: 1px solid var(--ok); background: var(--ok-soft); }
+.predict.wrong { border: 1px solid var(--warn); background: var(--warn-soft); }
+.predict-pick { display: flex; gap: 8px; align-items: flex-start; }
+.predict-pick svg { font-size: 16px; margin-top: 2px; flex: none; color: var(--kube); }
+.predict.right .predict-pick svg { color: var(--ok); }
+.predict.wrong .predict-pick svg { color: var(--warn); }
+.predict-why p { margin: 6px 0 0; }
+
 /* exam */
 .exam-intro h1 { font-size: 22px; margin: 0 0 8px; letter-spacing: -0.015em; }
 .exam-facts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 16px 0; }

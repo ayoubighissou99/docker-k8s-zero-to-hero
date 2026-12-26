@@ -21,6 +21,13 @@ scene:
         - set: {id: ps, label: "docker ps: listed", tone: green}
         - set: {id: psa, label: "docker ps -a: listed", tone: green}
     - say: "`docker stop` asks the program to shut down. The container is now *exited* (stopped). **It still exists**, with all its files, but only `docker ps -a` shows it."
+      ask:
+        question: "The next command is `docker stop`. What will it do to the container?"
+        options:
+          - text: "Delete it, files included"
+          - text: "End its program; the container itself stays, with its files"
+            correct: true
+          - text: "Freeze its program, to continue later"
       do:
         - send: {from: you, to: eng, label: stop}
         - set: {id: ctr, state: stopped, sub: exited · files kept}
@@ -66,6 +73,14 @@ lab:
         test: |
           [ "$(docker inspect -f '{{.State.Running}}' web1 2>/dev/null)" = true ]
     - do: "Remove `web2` while it is running. Plain `docker rm web2` would refuse, so add `-f` (force)."
+      predict:
+        question: "You are about to remove the container `web2`. What happens to the `nginx` image it came from?"
+        options:
+          - text: "It is removed too"
+          - text: "Nothing: the image stays"
+            correct: true
+          - text: "It stays only as long as `web1` exists"
+        explain: "Removing a container deletes that container and its own writable layer. Images are separate objects: `docker rmi` removes those."
       command: docker rm -f web2
       expect:
         test: |

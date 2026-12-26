@@ -126,6 +126,7 @@ function levelDetail(level) {
             solution: s.command ? null : s.solution,
             done: !!lp.steps?.[i],
             noteHtml: lp.steps?.[i] ? s.noteHtml : '',
+            predict: s.predict && { ...s.predict, choice: lp.predictions?.[i] ?? null },
           })),
         },
       };
@@ -189,6 +190,11 @@ on('POST', '/api/lab/check', ({ body }) => {
   const lesson = findLesson(level, body.lesson);
   if (!lesson.lab) throw new HttpError(400, 'This lesson has no lab.');
   return labs.check(level, lesson, Number(body.step), { confirm: !!body.confirm });
+});
+
+on('POST', '/api/lab/predict', ({ body }) => {
+  const level = findLevel(body.level);
+  return labs.predict(level, findLesson(level, body.lesson), Number(body.step), Number(body.choice));
 });
 
 on('POST', '/api/lab/file', ({ body }) => {

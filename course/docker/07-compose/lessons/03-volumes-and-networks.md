@@ -108,6 +108,12 @@ lab:
           [ "$(docker inspect -f '{{.State.Running}}' notes-db-1 2>/dev/null)" = true ]
       note: "This time the output has no `Volume … Created` line: the volume already existed, so Compose simply plugged it in."
     - do: "Ask the new database container for the note."
+      predict:
+        question: "`docker compose down` deleted the `db` container that stored your note, and `up` created a new one. Is the note still there?"
+        options:
+          - text: "No: it was deleted with the container"
+          - text: "Yes: it is in a named volume, and `down` keeps volumes"
+            correct: true
       command: cd ~/notes && docker compose exec db redis-cli get note
       expect:
         cmd: '^(cd \S+ ?&& ?)?docker[ -]compose\b.*\bexec\b.*\bget note\b'

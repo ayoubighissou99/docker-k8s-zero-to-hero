@@ -98,6 +98,12 @@ lab:
         cmd: '^(kubectl|k) (?=.*--as[= ]system:serviceaccount:payments:auditor\b)(?=.*--list\b).*\bauth can-i\b'
       note: "A long list. For the objects of the namespace (pods, deployments, services and so on) the verbs are only `get list watch`. Look for `secrets`: they are not there. `view` leaves Secrets out on purpose."
     - do: "The binding lives in `payments`. Does it count in the `default` namespace?"
+      predict:
+        question: "The account received the ClusterRole `view` through a RoleBinding in the namespace `payments`. May it list Pods in the namespace `default`?"
+        options:
+          - text: "Yes: a ClusterRole is valid in the whole cluster"
+          - text: "No: a RoleBinding grants it only inside its own namespace"
+            correct: true
       command: kubectl auth can-i list pods -n default --as=system:serviceaccount:payments:auditor
       expect:
         cmd: '^(kubectl|k) (?=.*--as[= ]system:serviceaccount:payments:auditor\b)(?=.*(-n|--namespace)[= ]default\b).*\bauth can-i list (pods?|po)\b'

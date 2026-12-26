@@ -22,10 +22,11 @@ for (const track of course.tracks) {
     const labs = l.lessons.filter((x) => x.lab).length;
     const steps = l.lessons.reduce((n, x) => n + (x.lab?.steps.length || 0), 0);
     const scenes = l.lessons.filter((x) => x.scene).length;
+    const predictions = l.lessons.reduce((n, x) => n + (x.lab?.steps.filter((st) => st.predict).length || 0) + (x.scene?.steps.filter((st) => st.ask).length || 0), 0);
     const q = l.exam.questions;
     const byType = ['choice', 'multi', 'fill', 'task'].map((t) => `${q.filter((x) => x.type === t).length} ${t}`).join(', ');
     const flag = q.length >= MIN_QUESTIONS ? ' ' : '!';
-    console.log(` ${flag} ${String(l.index + 1).padStart(2)}. ${l.title.padEnd(40)} ${l.lessons.length} lessons, ${scenes} scenes, ${labs} labs (${steps} steps), ${q.length} questions (${byType})`);
+    console.log(` ${flag} ${String(l.index + 1).padStart(2)}. ${l.title.padEnd(40)} ${l.lessons.length} lessons, ${scenes} scenes, ${labs} labs (${steps} steps${predictions ? `, ${predictions} prediction${predictions === 1 ? '' : 's'}` : ''}), ${q.length} questions (${byType})`);
   }
 }
 if (warnings.length) {

@@ -67,6 +67,12 @@ lab:
           docker inspect -f '{{json .NetworkSettings.Networks}}' db | grep -q '"back"'
       note: "In the picture, `db` is the only member of `back`."
     - do: "Try to reach the database from `web`, which is on `front`. `ping -c 1` sends a single test packet."
+      predict:
+        question: "`web` is on the network `front`; `db` is on the network `back`. Can `web` reach `db`?"
+        options:
+          - text: "Yes: containers on the same machine can always reach each other"
+          - text: "No: they are on different networks"
+            correct: true
       command: docker exec web ping -c 1 db
       expect:
         cmd: '^docker (container )?exec\b.*\bweb\b.*\bping\b.*\bdb\b'

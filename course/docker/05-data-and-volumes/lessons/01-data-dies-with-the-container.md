@@ -67,6 +67,12 @@ lab:
         test: |
           [ "$(docker inspect -f '{{.State.Running}}' diary 2>/dev/null)" = true ]
     - do: "Is the file still there? Read it."
+      predict:
+        question: "You stopped the container `diary` and started it again. Is the file you wrote inside it still there?"
+        options:
+          - text: "Yes: stopping a container does not delete its files"
+            correct: true
+          - text: "No: a restarted container gets a fresh filesystem"
       command: docker exec diary cat /diary.txt
       expect:
         cmd: '^docker (container )?exec\b.*\bdiary\b.*\bcat\b.*diary\.txt'

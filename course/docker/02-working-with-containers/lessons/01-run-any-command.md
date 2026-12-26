@@ -70,6 +70,13 @@ lab:
         cmd: '^docker (container )?run\b.*\s--rm\b.*\bnginx\b.*\bos-release\b'
       note: "A different answer: `Debian GNU/Linux`. Each image brings its own files. And no web server started this time, because `cat` replaced the default command of `nginx`."
     - do: "List all containers again."
+      predict:
+        question: "You ran several containers in this lab, one of them with `--rm`. Which will `docker ps -a` still list?"
+        options:
+          - text: "All of them"
+          - text: "All except the one started with `--rm`"
+            correct: true
+          - text: "None: they have all finished"
       command: docker ps -a
       expect:
         cmd: '^docker (ps|container (ls|list)) .*(-[a-z]*a[a-z]*|--all)\b'

@@ -33,6 +33,8 @@ export class ScenePlayer {
     this.token = 0;
     this.timer = null;
     this.items = new Map(); // id -> { type, def, el, ... }
+    this.answers = {};      // step index -> what the learner predicted
+    this.cancelAsk = null;
     this.#build();
   }
 
@@ -236,9 +238,33 @@ export class ScenePlayer {
   }
 
   // ---------------------------------------------------------------- controls
+  /** Pause before a step and let the learner predict what it will show. */
+  #ask(ask, i) {
+    return new Promise((resolve) => {
+      this.cancelAsk = () => resolve(null);
+      const buttons = ask.options.map((o, idx) => {
+        const b = h('button', { class: 'predict-opt', html: o.html });
+        b.onclick = () => {
+          this.cancelAsk = null;
+          for (const other of buttons) other.disabled = true;
+          b.classList.add(o.correct ? 'right' : 'wrong');
+          if (!o.correct) buttons[ask.options.findIndex((x) => x.correct)].classList.add('right');
+          setTimeout(() => resolve(idx), o.correct ? 900 : 1800);
+        };
+        return b;
+      });
+      setKids(this.caption,
+        h('span', { class: 'n' }, `${i + 1} / ${this.scene.steps.length}`),
+        h('span', { html: `<b>Your guess first:</b> ${ask.questionHtml}` }),
+        h('div', { class: 'scene-ask' }, buttons));
+    });
+  }
+
   async goto(i, { play = this.playing } = {}) {
     const token = ++this.token;
     clearTimeout(this.timer);
+    this.cancelAsk?.();
+    this.cancelAsk = null;
     this.playing = play;
     // Rebuild the picture as it was just before step i, without animating.
     this.stage.classList.add('instant');
@@ -249,7 +275,14 @@ export class ScenePlayer {
     this.stage.classList.remove('instant');
     this.index = i;
     this.#chrome();
-    await this.#apply(this.scene.steps[i], true, token);
+    const step = this.scene.steps[i];
+    if (step.ask && this.answers[i] === undefined) {
+      const choice = await this.#ask(step.ask, i);
+      if (token !== this.token) return;
+      this.answers[i] = choice;
+      this.#chrome();
+    }
+    await this.#apply(step, true, token);
     if (token !== this.token || !this.playing) return;
     if (i >= this.scene.steps.length - 1) {
       this.playing = false;
@@ -280,6 +313,7 @@ export class ScenePlayer {
   }
 
   destroy() {
+    this.cancelAsk?.();
     this.token++;
     clearTimeout(this.timer);
     this.el.remove();

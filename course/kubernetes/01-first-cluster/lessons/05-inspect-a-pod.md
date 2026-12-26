@@ -65,6 +65,13 @@ lab:
         cmd: '^(kubectl|k) logs\b.*\bweb\b'
       note: "These are the start-up messages of nginx: the same lines `docker logs` showed you in the Docker track. They come from the program, not from Kubernetes."
     - do: "Now break something on purpose. Create a Pod named `oops` with a spelling mistake in the image name (`ngnix` instead of `nginx`)."
+      predict:
+        question: "Look closely: the image name has a typo (`ngnix`). What will `kubectl run` answer?"
+        options:
+          - text: "An error, because the image does not exist"
+          - text: "`pod/oops created`: the mistake only shows later"
+            correct: true
+        explain: "The API server stores what you declare. Whether the image exists is found out later, by the node that tries to download it."
       command: kubectl run oops --image=ngnix:1.27-alpine
       expect:
         cmd: '^(kubectl|k) run\b.*\boops\b'

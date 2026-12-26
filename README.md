@@ -15,6 +15,9 @@ Each level ends with an exam; score 80% to unlock the next one.
   Kubernetes cluster, inside one container.
 - **Every command explained** word by word, while the picture of your
   containers, images, networks, Pods and Services updates live.
+- **Predict first.** At the moments where beginners usually guess wrong, the
+  course asks what you expect before you run the command, then shows what
+  really happened.
 - **More than 450 exam questions** that get harder as you go. Hands-on tasks
   are checked against the real system: the lab looks at what you built.
 - **Nothing to install except Docker.** No packages, no accounts, no cloud

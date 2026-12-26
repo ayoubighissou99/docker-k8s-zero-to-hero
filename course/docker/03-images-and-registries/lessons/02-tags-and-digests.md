@@ -66,6 +66,13 @@ lab:
           [ "$(docker image inspect -f '{{.Id}}' myweb:latest 2>/dev/null)" = "$(docker image inspect -f '{{.Id}}' alpine:3.20)" ]
       note: "Docker did not complain. A tag can be moved at any time by whoever controls the repository."
     - do: "Check where the labels point now."
+      predict:
+        question: "You pointed the tag `myweb:latest` at a different image. Which image does `myweb:latest` name now?"
+        options:
+          - text: "Still the first one: a tag cannot be changed"
+          - text: "The new one: the tag has moved"
+            correct: true
+          - text: "Both: the tag now names two images"
       command: docker images
       expect:
         cmd: '^docker (images|image (ls|list))\b'

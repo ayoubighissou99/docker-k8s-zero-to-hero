@@ -79,6 +79,13 @@ lab:
           docker inspect -f '{{range .Mounts}}{{.Type}}:{{.Name}}:{{.Destination}} {{end}}' notebook | grep -q 'volume:notes:/data '
       note: "In the picture, the container's card now carries the tag `notes → /data`, and the volume's card names `notebook`. Point at one of them and the other lights up."
     - do: "Now try to delete the volume."
+      predict:
+        question: "A container still uses the volume `notes`. What will Docker do when you try to remove the volume?"
+        options:
+          - text: "Remove the volume and its data"
+          - text: "Refuse, because the volume is in use"
+            correct: true
+          - text: "Remove the volume and the container that uses it"
       command: docker volume rm notes
       expect:
         cmd: '^docker volume (rm|remove)\b.*\bnotes\b'

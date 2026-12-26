@@ -68,6 +68,13 @@ lab:
         cmd: '^(kubectl|k) (?=.*kube-system).*\bget (services?|svc)\b'
       note: "A `LoadBalancer` Service with ports **80** and **443**. This is the one front door. The lab connects `localhost:8880` in your terminal to its port 80, and `localhost:8843` to its port 443."
     - do: "Knock on the door. `-i` asks `curl` to print the status line and the headers of the answer too."
+      predict:
+        question: "The ingress controller is running, but no Ingress rule exists yet. What will it answer?"
+        options:
+          - text: "Nothing: the connection is refused"
+          - text: "`404 Not Found`: it is listening, but knows no route"
+            correct: true
+          - text: "The page of one of your apps"
       command: curl -i http://localhost:8880/
       expect:
         cmd: '^curl\b.*localhost:8880'

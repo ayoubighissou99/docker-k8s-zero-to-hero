@@ -86,6 +86,13 @@ lab:
         cmd: '^(kubectl|k) get\b(?=.*\bweb\b)(?=.*(-o ?|-o=|--output[= ])yaml\b)'
       note: "Your 8 lines came back as a long document. Scroll up: under `spec`, Kubernetes filled in defaults such as `restartPolicy: Always`. The last part, `status`, was written by the cluster: `phase: Running`, `podIP`, and the state of the container."
     - do: "Apply the same file a second time. What do you expect?"
+      predict:
+        question: "The Pod `web` already exists, created from this very file. What does applying the same file again do?"
+        options:
+          - text: "It creates a second Pod"
+          - text: "It fails, because the Pod already exists"
+          - text: "Nothing: the cluster already matches the file"
+            correct: true
       command: kubectl apply -f ~/pods/web.yaml
       expect:
         cmd: '^(kubectl|k) apply\b.*\bweb\.yaml\b'
