@@ -9,9 +9,8 @@ scene:
     - {id: you, kind: terminal, label: You, sub: in ~/orders, at: [0, 1.5], size: [5, 3]}
     - {id: file, kind: file, label: compose.yaml, sub: in ~/orders, at: [0, 10.5], size: [6.5, 3.5]}
     - {id: eng, kind: engine, label: Docker engine, at: [8.5, 6], size: [5, 4]}
-    - {id: queue, kind: container, label: queue, sub: still loading, at: [16, 2], size: [7, 3], hidden: true}
-    - {id: hc, kind: check, label: "health: starting", at: [16, 6.5], size: [7, 2], tone: amber, hidden: true}
-    - {id: worker, kind: container, label: worker, sub: needs queue, at: [16, 11], size: [7, 3], hidden: true}
+    - {id: queue, kind: container, label: queue, sub: still loading, at: [16, 2.5], size: [7, 3.5], hidden: true}
+    - {id: worker, kind: container, label: worker, sub: needs queue, at: [16, 10], size: [7, 3.5], hidden: true}
   links:
     - {from: you, to: eng}
     - {from: file, to: eng, dashed: true}
@@ -30,16 +29,16 @@ scene:
     - say: "A **healthcheck** removes the blind spot. Every few seconds Docker runs a small command inside the container, here `redis-cli ping`. As long as it fails, the health status is `starting`."
       do:
         - hide: [worker]
-        - show: [hc]
         - send: {from: eng, to: queue, label: redis-cli ping}
-        - pulse: [hc]
+        - set: {id: queue, sub: "health: starting", tone: amber}
+        - pulse: [queue]
     - say: "The first time the command succeeds, the container is reported as `healthy`."
       do:
         - send: {from: eng, to: queue, label: redis-cli ping}
-        - set: {id: queue, state: running, sub: ready}
-        - set: {id: hc, label: "health: healthy", tone: green}
+        - set: {id: queue, state: running, sub: "health: healthy", tone: green}
     - say: "With `condition: service_healthy`, Compose holds `worker` back until that moment, and only then starts it."
       do:
+        - pulse: [file]
         - set: {id: worker, state: pending, sub: needs queue}
         - show: [worker]
         - send: {from: eng, to: worker, label: start}
@@ -69,21 +68,6 @@ lab:
               depends_on:
                 - queue
       command: cd ~/orders && docker compose up -d
-      solution: |
-        mkdir -p ~/orders
-        cat > ~/orders/compose.yaml <<'EOF'
-        services:
-          queue:
-            image: redis:7-alpine
-            command: sh -c "sleep 8 && exec redis-server"
-
-          worker:
-            image: redis:7-alpine
-            command: redis-cli -h queue subscribe orders
-            depends_on:
-              - queue
-        EOF
-        cd ~/orders && docker compose up -d
       expect:
         test: |
           [ "$(docker inspect -f '{{.State.Running}}' orders-queue-1 2>/dev/null)" = true ]
@@ -120,27 +104,6 @@ lab:
                 queue:
                   condition: service_healthy
       command: cd ~/orders && docker compose up -d
-      solution: |
-        mkdir -p ~/orders
-        cat > ~/orders/compose.yaml <<'EOF'
-        services:
-          queue:
-            image: redis:7-alpine
-            command: sh -c "sleep 8 && exec redis-server"
-            healthcheck:
-              test: ["CMD", "redis-cli", "ping"]
-              interval: 2s
-              timeout: 2s
-              retries: 10
-
-          worker:
-            image: redis:7-alpine
-            command: redis-cli -h queue subscribe orders
-            depends_on:
-              queue:
-                condition: service_healthy
-        EOF
-        cd ~/orders && docker compose up -d
       expect:
         test: |
           [ "$(docker inspect -f '{{.State.Health.Status}}' orders-queue-1 2>/dev/null)" = healthy ]

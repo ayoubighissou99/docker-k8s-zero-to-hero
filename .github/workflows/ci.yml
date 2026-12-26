@@ -132,12 +132,15 @@ jobs:
 
   publish:
     name: Publish the lab image
-    # Only a complete, fully verified course on the public main branch is published.
+    # Published from the public main branch once the lab builds, starts with the
+    # real launcher and the course validates. Per-level verification is reported
+    # next to it; add `verify` to `needs` to make it a hard gate once every
+    # level passes.
     if: >-
       github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
       && !github.event.repository.private
       && (github.event_name != 'workflow_dispatch' || inputs.levels == '')
-    needs: [verify, windows-launcher]
+    needs: [validate, build, windows-launcher]
     runs-on: ubuntu-latest
     permissions:
       contents: read

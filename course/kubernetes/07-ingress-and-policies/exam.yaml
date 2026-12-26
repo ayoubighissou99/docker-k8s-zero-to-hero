@@ -125,7 +125,8 @@ questions:
     explain: >-
       Somebody answered, so the controller is up. Its plain `404 page not found` means that no Ingress rule
       matched: check the host name, the path, the class and the namespace of your Ingress. A missing certificate
-      does not matter for plain HTTP, and a blocked connection ends in a timeout, not in a 404.
+      does not matter for plain HTTP. If a policy blocked the way to the Pods, the rule would still match, and
+      you would get a gateway error or no answer at all, not this 404.
 
   - id: netpol-facts
     difficulty: 2
@@ -467,7 +468,7 @@ questions:
     explain: >-
       A single policy is enough. Its `podSelector` selects the `exam-store` Pods, which closes them for everybody,
       and its one `ingress` rule reopens port 80 for Pods labelled `role=cashier`. The visitor is on no
-      allow-list, so its packets are dropped and `wget` times out.
+      allow-list, so its connection is blocked and `wget` fails.
 
   # ---------------------------------------------------------------- advanced
   - id: gateway-api-facts
@@ -619,7 +620,7 @@ questions:
     explain: >-
       `bad address` means the **name lookup** failed. A lookup is an outgoing connection to CoreDNS in
       `kube-system` on port 53, and an egress policy must allow it explicitly (UDP and TCP). A wrong port or a
-      refusing `db` would let the name resolve and then end in a timeout. Policies never delete Services.
+      refusing `db` would let the name resolve, and only the connection would fail. Policies never delete Services.
 
   - id: task-fix-selector
     difficulty: 4
@@ -627,7 +628,7 @@ questions:
     prompt: |
       The namespace `exam-labels` is locked with a `default-deny` policy. A second policy, `exam-api-allow`, was written so that the Pod `exam-web` (label `role=web`) can call the app `exam-api` on port 80.
 
-      It does not work. This command times out:
+      It does not work. This command fails:
 
       ```bash
       kubectl exec -n exam-labels exam-web -- wget -qO- -T 3 http://exam-api
@@ -787,7 +788,7 @@ questions:
           targetPort: 8080
       ```
 
-      A NetworkPolicy selects the `api` Pods and allows ingress from `role=web` Pods on `port: 80`. From a `web` Pod, `wget -T 3 http://api` prints `download timed out`. Why?
+      A NetworkPolicy selects the `api` Pods and allows ingress from `role=web` Pods on `port: 80`. From a `web` Pod, `wget -T 3 http://api` finds the name `api`, but the connection fails. Why?
     options:
       - text: The policy's port is compared with the Pod's port, 8080, so the rule opens nothing useful
         correct: true
@@ -797,13 +798,13 @@ questions:
     explain: >-
       Policies act on Pods, not on Services. By the time a connection reaches the Pod, the Service has already
       replaced its own port 80 by the `targetPort` 8080, and that is the number the policy sees. The rule must
-      say `port: 8080`. A DNS problem would show `bad address`, not a timeout.
+      say `port: 8080`. A DNS problem would show `bad address`, and here the name was found.
 
-  - id: timeout-causes
+  - id: blocked-causes
     difficulty: 5
     type: multi
     prompt: |
-      In a namespace with several NetworkPolicies, a `web` Pod calls `http://api`. The name resolves, but the request ends with `download timed out`.
+      In a namespace with several NetworkPolicies, a `web` Pod calls `http://api`. The name `api` is found, but the connection fails.
 
       Which of these can explain it? Select **all** that apply.
     options:
@@ -815,9 +816,8 @@ questions:
       - text: The Service `api` is of type ClusterIP instead of NodePort
     explain: >-
       A connection needs both ends to agree: the caller's egress rules and the receiver's ingress rules. Either
-      one can drop the packets, and a dropped connection shows up as a timeout. A missing DNS rule would stop
-      the lookup itself (`bad address`), but here the name resolved. ClusterIP is all a Pod needs to reach a
-      Service from inside the cluster.
+      one can block it. A missing DNS rule would stop the lookup itself (`bad address`), but here the name was
+      found. ClusterIP is all a Pod needs to reach a Service from inside the cluster.
 
   - id: task-fix-dns
     difficulty: 5
@@ -933,7 +933,7 @@ questions:
               - protocol: TCP
                 port: 53
       EOF
-    hint: "Read the error message of the failing command: is it a timeout, or is the *name* the problem? Which outgoing connection does a Pod need before it can use a Service name?"
+    hint: "Read the error message of the failing command: does the connection fail, or is the *name* the problem? Which outgoing connection does a Pod need before it can use a Service name?"
     explain: >-
       The error was `bad address 'exam-api'`: the name lookup failed. The egress policy allowed connections to
       the `role=api` Pods, but not the DNS question that comes first. Adding a rule for port 53 (UDP and TCP)

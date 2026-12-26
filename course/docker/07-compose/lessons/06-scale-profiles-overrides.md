@@ -7,13 +7,13 @@ scene:
     - {id: proj, label: "Project: fleet", at: [9.5, 0], size: [14.5, 16]}
   nodes:
     - {id: you, kind: terminal, label: You, sub: in ~/fleet, at: [0, 1.5], size: [5, 3]}
-    - {id: over, kind: file, label: override file, at: [0, 6], size: [6.5, 3], tone: teal, hidden: true}
-    - {id: file, kind: file, label: compose.yaml, sub: 3 services, at: [0, 10.5], size: [6.5, 3.5]}
+    - {id: file, kind: file, label: compose.yaml, sub: 3 services, at: [0, 6], size: [6.5, 3.5]}
+    - {id: over, kind: file, label: override file, at: [0, 11], size: [6.5, 3], tone: teal, hidden: true}
     - {id: web, kind: container, label: web, sub: no port, at: [11, 2], size: [5.5, 3], hidden: true}
-    - {id: tools, kind: container, label: tools, sub: optional, at: [17.5, 2], size: [5.5, 3], state: "off"}
-    - {id: api1, kind: container, label: api-1, at: [11, 7], size: [5.5, 3], hidden: true}
+    - {id: tools, kind: container, label: tools, sub: optional, at: [11, 7], size: [5.5, 3], state: "off"}
+    - {id: api1, kind: container, label: api-1, at: [17.5, 2], size: [5.5, 3], hidden: true}
     - {id: api2, kind: container, label: api-2, at: [17.5, 7], size: [5.5, 3], hidden: true}
-    - {id: api3, kind: container, label: api-3, at: [11, 12], size: [5.5, 3], hidden: true}
+    - {id: api3, kind: container, label: api-3, at: [17.5, 12], size: [5.5, 3], hidden: true}
   links:
     - {from: over, to: file, dashed: true, label: merged}
   steps:
@@ -72,23 +72,6 @@ lab:
               profiles:
                 - debug
       command: cd ~/fleet && docker compose up -d
-      solution: |
-        mkdir -p ~/fleet
-        cat > ~/fleet/compose.yaml <<'EOF'
-        services:
-          web:
-            image: nginx:1.27-alpine
-
-          api:
-            image: traefik/whoami
-
-          tools:
-            image: busybox:1.36
-            command: sleep infinity
-            profiles:
-              - debug
-        EOF
-        cd ~/fleet && docker compose up -d
       expect:
         test: |
           [ "$(docker inspect -f '{{.State.Running}}' fleet-web-1 2>/dev/null)" = true ]
@@ -103,15 +86,6 @@ lab:
               ports:
                 - "8095:80"
       command: cd ~/fleet && docker compose up -d
-      solution: |
-        mkdir -p ~/fleet
-        cat > ~/fleet/compose.override.yaml <<'EOF'
-        services:
-          web:
-            ports:
-              - "8095:80"
-        EOF
-        cd ~/fleet && docker compose up -d
       expect:
         test: |
           [ "$(docker inspect -f '{{(index (index .NetworkSettings.Ports "80/tcp") 0).HostPort}}' fleet-web-1 2>/dev/null)" = 8095 ]

@@ -40,7 +40,7 @@ scene:
         - send: {from: api, to: db, label: ":6379", tone: green}
     - say: "Everything else stays closed. If somebody breaks into `api`, it cannot send your data to a server on the internet."
       do:
-        - set: {id: fail, label: timed out}
+        - set: {id: fail, label: blocked}
         - show: [fail]
         - send: {from: api, to: fail, label: to the internet, tone: red}
         - pulse: [net]
@@ -147,7 +147,7 @@ lab:
       expect:
         cmd: '^curl\b(?=.*shop\.example)(?=.*localhost:8880)'
         anyExit: true
-      note: "No answer within 5 seconds. Traefik found the rule, but its own connection to the `web` Pods is dropped: the Traefik Pod lives in `kube-system`, and default-deny does not know it."
+      note: "No page from the shop: you get a gateway error from Traefik, or nothing at all before the 5 seconds are over. Traefik found the rule, but its own connection to the `web` Pods is blocked: the Traefik Pod lives in `kube-system`, and no policy lets it in."
     - do: "A policy can allow a whole namespace, chosen by a label. Look at the labels of `kube-system`."
       command: kubectl get namespace kube-system --show-labels
       expect:
@@ -256,13 +256,13 @@ lab:
       expect:
         test: |
           kubectl get networkpolicy api-egress -n shop -o jsonpath='{.spec.policyTypes}' | grep -q Egress
-    - do: "Test the one connection that the policy allows: as `api`, knock on the database port. Give the policy a few seconds first."
+    - do: "Test the one connection that the policy allows: as `api`, knock on the database port. Give the policy a few seconds first, and be patient: this command can take a while to answer."
       command: "kubectl run tmp-$RANDOM -n shop --labels=role=api --rm -i --restart=Never --image=busybox:1.36 --quiet -- nc -zv -w 3 db 6379"
       expect:
         cmd: '^(kubectl|k) run\b(?=.*role=api)(?=.*\bnc\b.*\bdb\b)'
         anyExit: true
         test: |
-          ! kubectl run tmp-$RANDOM -n shop --labels=role=api --rm -i --restart=Never --image=busybox:1.36 --quiet -- nc -z -w 3 db 6379
+          ! kubectl run tmp-$RANDOM -n shop --labels=role=api --rm -i --restart=Never --image=busybox:1.36 --quiet -- timeout 8 nc -z -w 3 db 6379
       wait: 40
       note: "`bad address 'db'`. The connection to the database was never tried: the Pod could not even look up the name `db`, because the DNS question is outgoing traffic too, and the policy does not allow it."
     - do: "Fix the policy with a second egress rule: DNS questions to the `kube-system` namespace, port 53, over UDP and TCP. Create this version of the file and apply it."
@@ -354,7 +354,7 @@ lab:
       expect:
         test: |
           kubectl get networkpolicy -n shop -o jsonpath='{range .items[*]}{.spec.podSelector.matchLabels.role}{" "}{.spec.policyTypes}{"\n"}{end}' | grep -q '^db .*Egress'
-          ! kubectl run tmp-$RANDOM -n shop --labels=role=db --rm -i --restart=Never --image=busybox:1.36 --quiet -- nc -z -w 3 kube-dns.kube-system 53
+          ! kubectl run tmp-$RANDOM -n shop --labels=role=db --rm -i --restart=Never --image=busybox:1.36 --quiet -- timeout 8 nc -z -w 3 kube-dns.kube-system 53
           kubectl run tmp-$RANDOM -n shop --labels=role=api --rm -i --restart=Never --image=busybox:1.36 --quiet -- nc -z -w 3 db 6379
       wait: 40
       note: "The same pattern as default-deny, in the other direction: a policy of type `Egress` with no `egress` rules allows nothing out. Incoming connections from `api` still work, because answers always pass."
@@ -430,6 +430,6 @@ So every egress policy needs a DNS rule:
 
 DNS normally uses UDP and switches to TCP for long answers, so allow both.
 
-> **Key idea:** read the error. `bad address` means the **name lookup** failed: think DNS. `timed out` means the name was found but the **connection** was dropped: think policy on one of the two ends.
+> **Key idea:** read the error. `bad address` means the **name lookup** failed: think DNS. A timeout or a refused connection means the name was found but the **connection** was blocked: think policy on one of the two ends.
 
 Press **play** to watch the lookup fail and recover. Then finish the lab, and take the **exam** to unlock Level 8.

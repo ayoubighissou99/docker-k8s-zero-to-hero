@@ -8,7 +8,7 @@ scene:
   nodes:
     - {id: you, kind: terminal, label: You, sub: in ~/notes, at: [0, 1.5], size: [5, 3]}
     - {id: site, kind: folder, label: ~/notes/site, sub: your own folder, at: [0, 10.5], size: [6.5, 3.5]}
-    - {id: eng, kind: engine, label: Docker engine, at: [8.5, 6], size: [5, 4]}
+    - {id: eng, kind: engine, label: Docker engine, at: [8.5, 1], size: [5, 4]}
     - {id: net, kind: network, label: notes_default, at: [16, 2], size: [7, 2]}
     - {id: web, kind: container, label: web, sub: nginx, at: [16, 5], size: [7, 3], state: running}
     - {id: db, kind: container, label: db, sub: redis, at: [16, 9], size: [7, 3], state: running}
@@ -69,25 +69,6 @@ lab:
           volumes:
             db-data:
       command: cd ~/notes && docker compose up -d
-      solution: |
-        mkdir -p ~/notes
-        cat > ~/notes/compose.yaml <<'EOF'
-        services:
-          web:
-            image: nginx:1.27-alpine
-            ports:
-              - "8091:80"
-            volumes:
-              - ./site:/usr/share/nginx/html:ro
-          db:
-            image: redis:7-alpine
-            volumes:
-              - db-data:/data
-
-        volumes:
-          db-data:
-        EOF
-        cd ~/notes && docker compose up -d
       expect:
         test: |
           [ "$(docker inspect -f '{{.State.Running}}' notes-web-1 2>/dev/null)" = true ]
@@ -101,13 +82,6 @@ lab:
           <h1>My notes</h1>
           <p>This page is a file in ~/notes/site on the lab machine.</p>
       command: curl localhost:8091
-      solution: |
-        mkdir -p ~/notes/site
-        cat > ~/notes/site/index.html <<'EOF'
-        <h1>My notes</h1>
-        <p>This page is a file in ~/notes/site on the lab machine.</p>
-        EOF
-        curl -fsS --retry 10 --retry-all-errors --retry-delay 1 --max-time 5 localhost:8091
       expect:
         cmd: '^curl\b.*\b8091\b'
         test: |

@@ -9,26 +9,26 @@ questions:
     type: choice
     prompt: What is Docker Compose for?
     options:
-      - text: Describing an application made of several containers in one file, and running it with one command
+      - text: Describing an application of several containers in one file, and running it with one command
         correct: true
-      - text: Building images faster than `docker build` can
-      - text: Spreading the containers of an application over several machines
-      - text: Storing images so that teammates can download them
+      - text: Making images smaller, by removing the files that the application does not need
+      - text: Spreading the containers of an application over several machines, and replacing those that fail
+      - text: Storing images in a shared place, so that teammates can download them
     explain: >-
       Compose reads a description of the whole application (`compose.yaml`) and creates the network, the volumes
-      and the containers on **one** Docker engine. It does not replace `docker build`, it is not a registry,
-      and running containers across many machines is the job of an orchestrator such as Kubernetes.
+      and the containers on **one** Docker engine. It does not change what is inside an image, it is not a
+      registry, and running containers across many machines is the job of an orchestrator such as Kubernetes.
 
   - id: what-is-a-service
     difficulty: 1
     type: choice
     prompt: In a Compose file, what is a **service**?
     options:
-      - text: One part of the application - an image plus the settings to run it - that Compose starts containers for
+      - text: "One part of the application: an image plus the settings to run it"
         correct: true
       - text: The background program on the host that creates and runs all containers
-      - text: The private network that connects the containers of a project
-      - text: A copy of an image that is kept on a registry
+      - text: The private network that connects the containers of one project
+      - text: A copy of an image that is kept on a registry for other people
     explain: >-
       Each entry under `services:` describes one part of the application: which image, which ports, variables,
       volumes. Compose starts one container (or several) for it. The background program is the Docker engine,
@@ -69,7 +69,7 @@ questions:
       - text: The containers and the network of the project; named volumes are kept
         correct: true
       - text: The containers, the network and all named volumes of the project
-      - text: Nothing; the containers are only stopped and can be started again
+      - text: Nothing is removed; the containers are only stopped, and `up` starts the same ones again
       - text: The containers and the images they were started from
     explain: >-
       `down` stops and removes the project's containers and its network. Named volumes survive, so the data is
@@ -175,10 +175,10 @@ questions:
 
       You run `docker compose up -d`. What happens to `tools`?
     options:
-      - text: It is not started; it only starts when the profile is switched on, for example with `--profile debug`
+      - text: It is not started; it needs its profile switched on, for example with `--profile debug`
         correct: true
-      - text: It is started first, because services with a profile have priority
-      - text: It is started, but its logs are hidden unless you add `--profile debug`
+      - text: It is started first, because services that belong to a profile have priority over the others
+      - text: It is started like the others, but its logs stay hidden unless you add `--profile debug`
       - text: "`up` fails, because a profile must always be chosen on the command line"
     explain: >-
       A service with `profiles:` is optional. A plain `up` ignores it and starts only the services without a
@@ -403,15 +403,16 @@ questions:
       At `docker compose up -d`, `app` sometimes stops at once with *connection refused*, although Compose
       reports `db` as `Started` before `app`. Why?
     options:
-      - text: "`depends_on` in this form waits only until the `db` container has started, not until the database inside accepts connections"
+      - text: "This `depends_on` only waits until the `db` container has started, not until the database is ready"
         correct: true
-      - text: "`depends_on` is ignored when `up` is run with `-d`"
-      - text: Containers of one project cannot talk to each other during the first seconds
-      - text: "`db` must publish its port with `ports:` before `app` can connect"
+      - text: "`depends_on` only has an effect at `docker compose down`; at `up`, services start in the order of the file"
+      - text: Containers of one project cannot reach each other during the first seconds after the network is created
+      - text: "`db` must publish its port with `ports:` before another service can connect to it"
     explain: >-
       *Started* means the main program of the container was launched; a database may need seconds more before it
       is ready. To wait for *ready*, give `db` a `healthcheck` and write the dependency in its long form with
-      `condition: service_healthy`. Published ports play no role between services.
+      `condition: service_healthy`. `depends_on` does act at `up`, the project network works at once, and
+      published ports play no role between services.
 
   - id: env-files
     difficulty: 4
@@ -468,9 +469,9 @@ questions:
 
       You run `docker compose up -d --scale web=3`. What happens?
     options:
-      - text: The copies cannot all start - each one asks for host port 8080, and a host port can go to only one container
+      - text: "The copies cannot all start: each asks for host port 8080, and only one container can have it"
         correct: true
-      - text: Three containers start, and Docker spreads the requests on port 8080 over them
+      - text: Three containers start, and Docker spreads the requests that arrive on port 8080 over all of them
       - text: Three containers start, published on ports 8080, 8081 and 8082
       - text: Compose refuses to scale any service that has a `ports:` key
     explain: >-
@@ -563,22 +564,22 @@ questions:
       The project is running. You change a line in `api/app.py` and run `docker compose up -d`.
       The application still behaves as before. Why?
     options:
-      - text: The image for `api` already exists, so Compose does not build again; it needs `docker compose up -d --build`
+      - text: The image for `api` already exists, so Compose did not build again; it needs `--build`
         correct: true
-      - text: "`build:` only works the first time; later changes need a new service name"
-      - text: Compose rebuilt the image, but a rebuilt image is only used after `docker compose down`
-      - text: The build cache gave back the old layers, so the new code was ignored
+      - text: "`build:` is only used the first time; later changes to the code need a new service name"
+      - text: Compose did rebuild the image, but a rebuilt image is only used after `docker compose down`
+      - text: The build cache returned the old layers, so the changed file was ignored
     explain: >-
       `up` builds an image only when it is **missing**. It does not look at your source files, so after a change
-      it sees nothing to do. `--build` makes it build first; the cache notices the changed file, the image
-      changes, and Compose recreates the `api` container from it.
+      it sees nothing to do. `docker compose up -d --build` makes it build first; the build cache notices the
+      changed file, the image changes, and Compose recreates the `api` container from it.
 
   - id: unhealthy-start-period
     difficulty: 5
     type: choice
     prompt: |
-      A database needs about 30 seconds to load its data. It has this healthcheck, and `app` waits for it with
-      `condition: service_healthy`:
+      A database needs about 30 seconds to load its data. It has this healthcheck (`pg_isready` is the
+      database's own "are you ready?" command), and `app` waits for it with `condition: service_healthy`:
 
       ```yaml
           healthcheck:

@@ -1,0 +1,19 @@
+id: docker-08
+title: Production-Grade Docker and Internals
+tier: Pro
+summary: Small, safe images, well-behaved containers, and what the engine really does underneath.
+minutes: 150
+objectives:
+  - Build small images with **multi-stage builds** and a minimal, pinned base image
+  - Run containers with least privilege, and keep secrets out of image layers
+  - Make containers report their health and shut down gracefully, and read their exit codes
+  - Limit memory, CPU, processes and log size, and diagnose a container that was killed
+  - Explain a container as a process inside **namespaces** and **cgroups**, and inspect both from the host
+lessons:
+  - 01-multi-stage-builds
+  - 02-least-privilege
+  - 03-secrets
+  - 04-health-checks
+  - 05-signals-and-pid-1
+  - 06-limits-and-logs
+  - 07-under-the-hood

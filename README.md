@@ -15,10 +15,16 @@ Each level ends with an exam; score 80% to unlock the next one.
   Kubernetes cluster, inside one container.
 - **Every command explained** word by word, while the picture of your
   containers, images, networks, Pods and Services updates live.
-- **More than 420 exam questions** that get harder as you go. Hands-on tasks
+- **More than 450 exam questions** that get harder as you go. Hands-on tasks
   are checked against the real system: the lab looks at what you built.
 - **Nothing to install except Docker.** No packages, no accounts, no cloud
   bill. Your own Docker, files and network are never touched.
+
+> **Status: early release.** The Docker track has been run end to end in a
+> real lab: every lab step and every hands-on exam task. The Kubernetes track
+> is complete and is going through the same automated verification now, so an
+> automatic check there may still be wrong. If a step will not tick off
+> although you did it right, please [open an issue](../../issues).
 
 ## Start in two minutes
 
@@ -56,8 +62,13 @@ your files are kept for next time.
 | --- | --- |
 | ![Course map with locked and unlocked levels](docs/images/map.png) | ![An animated concept diagram next to the lesson](docs/images/concept.png) |
 | **The map.** Two tracks; a level opens when you pass the one before it. | **Concepts, animated.** Each idea has a small diagram you can play step by step. |
-| ![The Kubernetes view: nodes with their Pods, workloads and Services](docs/images/cluster.png) | ![An exam question with a hands-on task](docs/images/exam.png) |
-| **Your real cluster.** Watch Pods appear on nodes as you scale and roll out. | **Exams that check your work.** Tasks are verified against the lab itself. |
+
+![An exam question, with the live picture of the lab beside it](docs/images/exam.png)
+
+**Exams that check your work.** Questions get harder as you go, and hands-on
+tasks are verified against the lab itself. In the Kubernetes track the right-hand
+panel shows your real cluster: nodes, the Pods on each of them, Deployments,
+Services and more, redrawn as you scale and roll out.
 
 ## The course
 

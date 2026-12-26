@@ -174,7 +174,7 @@ function renderLab(lesson) {
     if (k === active) {
       const actions = h('div', { class: 'step-actions' });
       if (s.manual) actions.append(h('button', { class: 'btn small primary', onclick: () => check(true), html: `${icon('tick')} I have done this` }));
-      else actions.append(h('span', { class: 'step-wait' }, h('span', { class: 'spin' }), 'Waiting for you to do this in the terminal…'),
+      else actions.append(h('span', { class: 'step-wait' }, h('span', { class: 'spin' }), s.file && !s.command ? 'Press “Create this file” above (or write it yourself with the Files button)…' : 'Waiting for you to do this in the terminal…'),
         h('button', { class: 'chip-btn', onclick: () => check(false, true) }, 'Check now'));
       if (s.solution) {
         const sol = h('pre', { hidden: true, style: { width: '100%', margin: '4px 0 0' } }, s.solution.trim());

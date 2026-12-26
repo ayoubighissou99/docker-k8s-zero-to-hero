@@ -94,6 +94,7 @@ for (const level of levels) {
       const where = `step ${i + 1}`;
       const { expect } = step;
       if (expect.manual && !expect.test) { ok(where, 'manual'); continue; }
+      if (expect.test && (await runCheck(expect.test, 0))) warn(where, 'its check already passes before the step is done (does the check really test this step?)');
       // A learner presses "Create this file"; do the same.
       if (step.file) {
         const target = path.join(HOME, step.file.path);
@@ -106,7 +107,7 @@ for (const level of levels) {
         const lines = step.solution.split('\n').map(normalizeCommand).filter(Boolean);
         if (!lines.some((l) => expect.cmdRe.test(l))) warn(where, `no line of the solution matches expect.cmd (${expect.cmd})`);
       }
-      if (expect.test && (await runCheck(expect.test, 0))) warn(where, 'its check already passes before the step is done (does the check really test this step?)');
+
       const r = await runScript(script, { timeout });
       if (!r.ok && !expect.anyExit) { fail(where, `the command failed (exit ${r.code}): ${script.trim().split('\n')[0]}`, tail(r)); continue; }
       if (expect.test && !(await runCheck(expect.test, step.wait || (kube ? 60 : 5)))) { fail(where, 'the check does not pass after running the command', `        check: ${expect.testSrc.trim().split('\n').join('\n               ')}`); continue; }

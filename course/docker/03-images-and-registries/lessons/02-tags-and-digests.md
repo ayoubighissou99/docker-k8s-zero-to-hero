@@ -83,7 +83,7 @@ lab:
         test: |
           [ "$(docker inspect -f '{{.State.Running}}' pinned 2>/dev/null)" = true ]
           docker inspect -f '{{.Config.Image}}' pinned | grep -Eq 'nginx@sha256:[0-9a-f]{64}$'
-      note: "Run `docker ps`: the `IMAGE` column of `pinned` shows the digest. Whatever happens to the tag `1.27-alpine` in the future, this name will always mean the same image."
+      note: "This container is tied to exact content. Whatever happens to the tag `1.27-alpine` in the future, the name you used will always mean this same image. In `docker ps`, the `IMAGE` column of `pinned` shows a short ID: the first characters of that digest."
 ---
 Imagine you test your app with `nginx:1.27` on Monday. On Friday a colleague installs "the same" `nginx:1.27` on a server, and the app behaves differently. How can one name give two different results?
 

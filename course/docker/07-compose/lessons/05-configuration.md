@@ -4,14 +4,14 @@ scene:
   title: Where a value in the Compose file comes from
   grid: [24, 16]
   boxes:
-    - {id: proj, label: "Project: portal", at: [15, 0], size: [9, 16]}
+    - {id: proj, label: "Project: portal", at: [15, 1], size: [9, 7]}
   nodes:
     - {id: sh, kind: terminal, label: Your shell, sub: WEB_PORT=8094, at: [0, 0.5], size: [6.5, 3], hidden: true}
     - {id: envf, kind: config, label: .env, sub: WEB_PORT=8093, at: [0, 5.5], size: [6.5, 3], hidden: true}
-    - {id: file, kind: file, label: compose.yaml, sub: "${WEB_PORT:-8092}", at: [0, 10.5], size: [6.5, 3.5]}
+    - {id: file, kind: file, label: compose.yaml, sub: "${WEB_PORT}", at: [0, 10.5], size: [6.5, 3.5]}
     - {id: cmp, kind: process, label: Compose, sub: fills in values, at: [8.5, 6], size: [5, 4]}
     - {id: web, kind: container, label: web, sub: port ?, at: [16, 3], size: [7, 3], hidden: true}
-    - {id: appenv, kind: config, label: app.env, sub: APP_COLOR=blue, at: [16, 11], size: [7, 3], hidden: true}
+    - {id: appenv, kind: config, label: app.env, sub: APP_COLOR=blue, at: [8, 12.5], size: [6.5, 3], hidden: true}
   links:
     - {from: file, to: cmp}
     - {from: envf, to: cmp, dashed: true}
@@ -40,7 +40,7 @@ scene:
     - say: "`docker compose config` prints the file after all replacements, without starting anything. Use it to check your work."
       do:
         - pulse: [cmp]
-    - say: "None of these values enters the container. Variables *inside* a container come from the service's `environment:` and `env_file:` keys, here from the file `app.env`."
+    - say: "The `.env` file is for Compose, not for your containers. Variables *inside* a container come from the service's `environment:` and `env_file:` keys, here from the file `app.env`."
       do:
         - show: [appenv]
         - send: {from: appenv, to: web, label: APP_COLOR=blue, tone: green}
@@ -57,12 +57,6 @@ lab:
         content: |
           APP_COLOR=blue
           APP_LANGUAGE=en
-      solution: |
-        mkdir -p ~/portal
-        cat > ~/portal/app.env <<'EOF'
-        APP_COLOR=blue
-        APP_LANGUAGE=en
-        EOF
       expect:
         test: |
           grep -q '^APP_COLOR=blue' ~/portal/app.env
@@ -80,20 +74,6 @@ lab:
               env_file:
                 - app.env
       command: cd ~/portal && docker compose config
-      solution: |
-        mkdir -p ~/portal
-        cat > ~/portal/compose.yaml <<'EOF'
-        services:
-          web:
-            image: nginx:${NGINX_TAG:-1.27-alpine}
-            ports:
-              - "${WEB_PORT:-8092}:80"
-            environment:
-              APP_MODE: ${APP_MODE:-development}
-            env_file:
-              - app.env
-        EOF
-        cd ~/portal && docker compose config
       expect:
         cmd: '^(cd \S+ ?&& ?)?docker[ -]compose\b.*\bconfig\b'
         test: |
@@ -106,13 +86,6 @@ lab:
           WEB_PORT=8093
           NGINX_TAG=1.28-alpine
       command: cd ~/portal && docker compose config
-      solution: |
-        mkdir -p ~/portal
-        cat > ~/portal/.env <<'EOF'
-        WEB_PORT=8093
-        NGINX_TAG=1.28-alpine
-        EOF
-        cd ~/portal && docker compose config
       expect:
         cmd: '^(cd \S+ ?&& ?)?docker[ -]compose\b.*\bconfig\b'
         test: |

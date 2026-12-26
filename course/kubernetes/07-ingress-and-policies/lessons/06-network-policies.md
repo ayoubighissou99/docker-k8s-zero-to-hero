@@ -13,7 +13,7 @@ scene:
     - {id: api, kind: pod, label: api, sub: role=api, at: [9.25, 6.5], size: [5.5, 3], state: running}
     - {id: db, kind: db, label: db, sub: role=db, at: [17, 6.5], size: [5.5, 3], state: running}
     - {id: blog, kind: pod, label: blog, sub: role=blog, at: [1.5, 10.5], size: [5.5, 2.5], state: running}
-    - {id: drop, kind: cross, label: timed out, at: [9.25, 10.5], size: [5.5, 2.5], hidden: true}
+    - {id: drop, kind: cross, label: blocked, at: [9.25, 10.5], size: [5.5, 2.5], hidden: true}
   links:
     - {from: web, to: api}
     - {from: api, to: db}
@@ -41,7 +41,7 @@ scene:
         - show: [polapi]
         - set: {id: api, tone: green}
         - send: {from: web, to: api, label: ":80", tone: green}
-    - say: "`blog` is on no allow-list. Its packets are dropped without any answer, so the caller waits and then gives up: `timed out`."
+    - say: "`blog` is on no allow-list. Its packets never reach `api`. The caller gets no answer from the app: it sees a timeout or a refused connection."
       do:
         - show: [drop]
         - send: {from: blog, to: drop, label: to api, tone: red}
@@ -179,7 +179,7 @@ lab:
         test: |
           ! kubectl run tmp-$RANDOM -n shop --labels=role=blog --rm -i --restart=Never --image=busybox:1.36 --quiet -- nc -z -w 3 db 6379
       wait: 40
-      note: "`timed out`. The packets are dropped without an answer, so the caller waits until it gives up. But the lock is too good: `web` cannot reach `api` any more, and `api` cannot reach `db`."
+      note: "No more `open`: the connection fails, with a timeout or a refusal. The database never saw the packets. But the lock is too good: `web` cannot reach `api` any more, and `api` cannot reach `db`."
     - do: "Open the first door the shop needs. This policy protects the `role=api` Pods and lets Pods labelled `role=web` connect on TCP port 80."
       file:
         path: api-allow-web.yaml
@@ -235,7 +235,7 @@ lab:
       command: "kubectl run tmp-$RANDOM -n shop --labels=role=web --rm -i --restart=Never --image=busybox:1.36 --quiet -- wget -qO- -T 3 http://api"
       expect:
         cmd: '^(kubectl|k) run\b(?=.*role=web)(?=.*\bwget\b.*\bapi\b)'
-      note: "`Hostname: api-…`: the door is open for `web`. Run the same line with `role=blog` and it ends with `download timed out`. The policy looks only at labels, so your temporary Pod was treated exactly like a real `web` Pod."
+      note: "`Hostname: api-…`: the door is open for `web`. Run the same line with `role=blog` and it fails. The policy looks only at labels, so your temporary Pod was treated exactly like a real `web` Pod."
     - do: "Your turn. Open the last door: Pods labelled `role=db` must accept connections from Pods labelled `role=api`, on TCP port 6379, and from nobody else. Name the policy `db-allow-api`, then test it with a temporary Pod labelled `role=api` and the `nc` command from above."
       solution: |
         cat > db-allow-api.yaml <<'EOF'
@@ -321,7 +321,7 @@ A few details matter:
 - A policy belongs to a namespace and only selects Pods of that namespace.
 - `port` is the port of the **Pod** (the Service's `targetPort`), because policies act on Pods, not on Services.
 - Answers always pass. A policy decides who may **open** a connection.
-- A refused connection gets no error message. Its packets are dropped, so the caller waits and then reports a timeout.
+- A blocked connection never reaches the app. Depending on the network plugin, the caller waits and then reports a timeout, or is refused at once.
 
 > **Good to know:** policies are enforced by the cluster's network plugin. Some simple plugins ignore them, and then a policy silently does nothing. This lab's cluster enforces them.
 

@@ -1,0 +1,656 @@
+intro: >-
+  Six of the questions are hands-on: you solve them in the terminal and the lab checks the result.
+  Four of those give you something broken to repair, as on a real working day.
+
+questions:
+  # ---------------------------------------------------------------- warm-up
+  - id: multi-stage-what
+    difficulty: 1
+    type: choice
+    prompt: What is the main benefit of a **multi-stage build**?
+    options:
+      - text: The tools needed to build the app stay in an early stage, and only the result is copied into the final image
+        correct: true
+      - text: The image is built on several machines at the same time, so the build finishes sooner
+      - text: Every stage becomes a container of its own, and Docker starts them one after another
+      - text: The final image contains all stages, so the app can be rebuilt inside the running container
+    explain: >-
+      Each `FROM` starts a new stage, and only the **last** stage becomes the image. Compilers and source code stay
+      behind in the build stage; `COPY --from=…` brings over just the finished program. The result is smaller and
+      contains fewer tools an attacker could use.
+
+  - id: user-instruction
+    difficulty: 1
+    type: choice
+    prompt: Which Dockerfile instruction makes the container's main program run as an ordinary user instead of root?
+    options:
+      - text: "`USER app`"
+        correct: true
+      - text: "`RUN adduser -D app`"
+      - text: "`ENV USER=app`"
+      - text: "`COPY --chown=app:app . .`"
+    explain: >-
+      `USER` sets the user for the instructions after it and for the main program of the container.
+      `adduser` only **creates** the user, `ENV` only sets a variable, and `--chown` changes who owns the copied
+      files, not who runs the program.
+
+  - id: oom-exit-code
+    difficulty: 1
+    type: choice
+    prompt: A container went over its `--memory` limit, and the kernel killed its main process. Which exit code does `docker ps -a` show?
+    options:
+      - text: "137"
+        correct: true
+      - text: "1"
+      - text: "127"
+      - text: "143"
+    explain: >-
+      The OOM killer uses SIGKILL, signal number 9, and 128 + 9 = **137**. Code 143 is SIGTERM (128 + 15),
+      127 means "command not found", and 1 is an error reported by the app itself.
+
+  - id: healthcheck-purpose
+    difficulty: 1
+    type: choice
+    prompt: What does a `HEALTHCHECK` instruction add to an image?
+    options:
+      - text: A command that Docker runs again and again inside the container, to find out whether the app still works
+        correct: true
+      - text: A command that Docker runs once before the main program starts, to prepare the container
+      - text: A rule that restarts the container whenever its main program exits
+      - text: A test that runs during `docker build` and stops the build if it fails
+    explain: >-
+      A health check is a command run inside the **running** container every `interval`. Its exit code decides
+      whether the container is reported as `healthy` or `unhealthy`. Restarting after an exit is the job of a
+      restart policy, and nothing of a `HEALTHCHECK` runs at build time.
+
+  - id: system-df
+    difficulty: 1
+    type: fill
+    prompt: Type the command that shows how much disk space images, containers, volumes and the build cache use.
+    accept:
+      - 'docker system df( (-v|--verbose))?'
+    answer: docker system df
+    explain: >-
+      `docker system df` ("disk free") prints one line each for images, containers, local volumes and the build
+      cache, with the space that could be reclaimed. The `prune` commands then free it.
+
+  # ---------------------------------------------------------------- core
+  - id: namespaces-vs-cgroups
+    difficulty: 2
+    type: choice
+    prompt: A container is a process, fenced in by two features of the Linux kernel. Which sentence describes them correctly?
+    options:
+      - text: Namespaces decide what the process can see; cgroups decide how much it may use
+        correct: true
+      - text: Namespaces decide how much the process may use; cgroups decide what it can see
+      - text: Namespaces store the layers of the image; cgroups store the logs of the container
+      - text: Namespaces give each container a kernel of its own; cgroups share memory between those kernels
+    explain: >-
+      A **namespace** gives the process a private view: its own process numbers, network, filesystem tree, hostname.
+      A **cgroup** counts and limits what a group of processes uses: memory, CPU time, number of processes.
+      All containers still share the one kernel of the host.
+
+  - id: unhealthy-restart
+    difficulty: 2
+    type: choice
+    prompt: |
+      The image `api:1` contains a `HEALTHCHECK`. You start it like this:
+
+      ```bash
+      docker run -d --name api --restart always api:1
+      ```
+
+      Later, `docker ps` shows the status `Up 10 minutes (unhealthy)`. What does Docker do next?
+    options:
+      - text: It only reports the state, because the main process did not exit and so no restart policy is triggered
+        correct: true
+      - text: It restarts the container, because the policy is `--restart always`
+      - text: It stops the container, and the restart policy then starts it again
+      - text: It removes the container and creates a fresh one from the same image
+    explain: >-
+      A restart policy reacts only when the main process **exits**. An unhealthy container is still running, so
+      nothing happens: the health state is information. Compose (`condition: service_healthy`), an orchestrator or
+      your monitoring has to act on it.
+
+  - id: scratch-no-shell
+    difficulty: 2
+    type: choice
+    prompt: |
+      The last stage of a Dockerfile is:
+
+      ```dockerfile
+      FROM scratch
+      COPY --from=build /hello /hello
+      CMD ["/hello"]
+      ```
+
+      A container named `hello` runs fine from this image. What happens when you type `docker exec -it hello sh`?
+    options:
+      - text: It fails, because the image contains only `/hello` and therefore no shell to start
+        correct: true
+      - text: It opens a shell, because every image contains at least `/bin/sh`
+      - text: It opens a shell that is taken from the build stage of the Dockerfile
+      - text: It fails, because `docker exec` only works when a port is published
+    explain: >-
+      `scratch` is an empty image: the final image holds exactly what you copied into it, here one program.
+      There is no `sh`, no `ls`, nothing else. That is very small and safe, but you cannot step inside with
+      `docker exec`. The build stage is not part of the final image.
+
+  - id: secret-leaks
+    difficulty: 2
+    type: multi
+    prompt: Which of these leave a secret readable for anyone who gets the **image**? Select **all** that apply.
+    options:
+      - text: "`ENV API_KEY=…` in the Dockerfile"
+        correct: true
+      - text: "`ARG API_KEY` used by a `RUN` step, with the value given as `--build-arg`"
+        correct: true
+      - text: "`COPY key.pem /key.pem`, and later `RUN rm /key.pem`"
+        correct: true
+      - text: "`RUN --mount=type=secret,id=key …`, with the value given as `--secret`"
+      - text: "`-e API_KEY=…` on the `docker run` line"
+    explain: >-
+      `ENV` values are stored in the image's settings, and build arguments are recorded in its history next to the
+      step that used them: `docker history --no-trunc` prints both. A copied file stays in its layer for ever, even
+      if a later step deletes it. A secret mount exists only while one `RUN` step executes, and `-e` belongs to a
+      container, not to the image.
+
+  - id: task-limits
+    difficulty: 2
+    type: task
+    prompt: |
+      Start a container that fulfils all of this:
+
+      - its name is `exam-limited`
+      - it uses the image `nginx:1.27-alpine` and keeps running in the background
+      - it may use at most **64 MB** of memory (`64m`)
+      - it may use at most **half a CPU**
+      - it may have at most **50** processes
+    setup: |
+      docker rm -f exam-limited >/dev/null 2>&1 || true
+    check: |
+      [ "$(docker inspect -f '{{.State.Running}}' exam-limited 2>/dev/null)" = true ]
+      docker inspect -f '{{.Config.Image}}' exam-limited | grep -q '^nginx:1.27-alpine$'
+      [ "$(docker inspect -f '{{.HostConfig.Memory}}' exam-limited)" = 67108864 ]
+      [ "$(docker inspect -f '{{.HostConfig.NanoCpus}}' exam-limited)" = 500000000 ]
+      [ "$(docker inspect -f '{{.HostConfig.PidsLimit}}' exam-limited)" = 50 ]
+    solution: |
+      docker run -d --name exam-limited --memory 64m --cpus 0.5 --pids-limit 50 nginx:1.27-alpine
+    hint: "Three options of `docker run`: one for memory, one for CPUs, one for the number of processes (PIDs). `docker run --help | grep -i -e memory -e cpus -e pids` lists them."
+    explain: >-
+      `--memory 64m` sets the memory limit, `--cpus 0.5` allows half a processor, and `--pids-limit 50` caps the
+      number of processes. `docker stats --no-stream exam-limited` shows the memory limit next to the current use.
+
+  # ---------------------------------------------------------------- applied
+  - id: target-fill
+    difficulty: 3
+    type: fill
+    prompt: >-
+      A Dockerfile in the current folder has a stage named `test` (`FROM … AS test`). Type the command that builds
+      **only up to that stage** and tags the result `app:test`. Use `.` as the build context.
+    accept:
+      - 'docker (buildx |image )?build --target[ =]test (-t|--tag)[ =]app:test \./?'
+      - 'docker (buildx |image )?build (-t|--tag)[ =]app:test --target[ =]test \./?'
+      - 'docker (buildx |image )?build \./? --target[ =]test (-t|--tag)[ =]app:test'
+      - 'docker (buildx |image )?build \./? (-t|--tag)[ =]app:test --target[ =]test'
+    answer: docker build --target test -t app:test .
+    explain: >-
+      `--target test` stops the build at the stage named `test` and makes an image of that stage. Teams use it to
+      run tests where the build tools still are, or to look around in a stage when a build fails.
+
+  - id: exit-127
+    difficulty: 3
+    type: choice
+    prompt: |
+      The image `alpine:3.20` is on the machine. It contains no program called `backup-all`.
+
+      ```bash
+      docker run --name job alpine:3.20 backup-all
+      ```
+
+      Which exit code does this command end with?
+    options:
+      - text: "127"
+        correct: true
+      - text: "125"
+      - text: "126"
+      - text: "137"
+    explain: >-
+      **127** means "command not found". 125 means `docker run` itself failed (a wrong option, a missing image),
+      126 means the command exists but cannot be executed, and 137 is a kill by SIGKILL.
+
+  - id: cpu-throttle
+    difficulty: 3
+    type: choice
+    prompt: |
+      A container is started with `--cpus 0.5 --memory 128m`. Its program then tries to use two full processors,
+      while its memory use stays below 100 MB. What happens?
+    options:
+      - text: It keeps running, but is slowed down to half a processor
+        correct: true
+      - text: It is killed, and ends with exit code 137
+      - text: It is stopped, and its restart policy starts it again
+      - text: It uses both processors, because limits only apply to memory
+    explain: >-
+      Going over a CPU limit is not possible: the kernel **throttles** the container, which means it simply gets
+      no more CPU time than its share. Only the memory limit ends in a kill (exit code 137), and this program
+      stays under it.
+
+  - id: logs-disk
+    difficulty: 3
+    type: choice
+    prompt: |
+      A container has been running for months with default settings. Now the disk of the host is almost full,
+      and the biggest file on it is a single `…-json.log` in Docker's folder. What prevents this next time?
+    options:
+      - text: "Starting the container with `--log-opt max-size=10m --log-opt max-file=3`"
+        correct: true
+      - text: "Starting the container with `--memory 10m`"
+      - text: "Running `docker image prune -a` every night"
+      - text: "Starting the container with `--read-only`"
+    explain: >-
+      The `json-file` logging driver stores everything the container prints, and by default without any size limit.
+      `max-size` and `max-file` make Docker rotate the file and delete the oldest part. `--memory` limits memory,
+      pruning images does not touch logs, and `--read-only` protects the container's own filesystem, while the log
+      file is written by the engine on the host.
+
+  - id: pid1-sleep
+    difficulty: 3
+    type: choice
+    prompt: |
+      ```bash
+      docker run -d --name nap alpine:3.20 sleep 3600
+      docker stop nap
+      ```
+
+      The second command takes about 10 seconds. Why?
+    options:
+      - text: "`sleep` is PID 1 and has no handler for SIGTERM, so the signal is ignored until Docker sends SIGKILL"
+        correct: true
+      - text: "`docker stop` always waits 10 seconds before it sends the first signal to a container"
+      - text: "`sleep` received SIGTERM at once, and then needed 10 seconds to save its data"
+      - text: "The `alpine` image sets a `STOPSIGNAL` that the `sleep` program does not understand"
+    explain: >-
+      `docker stop` sends SIGTERM at once. But the kernel protects process number 1: a signal for which the program
+      installed no handler is ignored. After the 10-second timeout Docker sends SIGKILL, and the container ends
+      with exit code 137. `--init` fixes this case.
+
+  - id: task-multistage
+    difficulty: 3
+    type: task
+    prompt: |
+      The folder `~/exam-hello` contains a small Go web server (`main.go`) and a `Dockerfile` that builds it in
+      **one** stage. The image this produces is hundreds of megabytes large.
+
+      Turn the Dockerfile into a **multi-stage** build, so that in the end:
+
+      - the image `exam-hello:small` exists, is **smaller than 40 MB** and does not contain the Go compiler
+      - a container named `exam-hello` runs from that image and answers on port **8085** of the lab
+        (the program listens on port 8080)
+
+      Use the **Files** button or any editor. The first build takes a minute or two.
+    setup: |
+      docker rm -f exam-hello >/dev/null 2>&1 || true
+      docker rmi -f exam-hello:small >/dev/null 2>&1 || true
+      mkdir -p ~/exam-hello
+      cat > ~/exam-hello/main.go <<'EOF'
+      package main
+
+      import (
+          "fmt"
+          "net/http"
+      )
+
+      func main() {
+          http.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+              fmt.Fprintln(w, "exam-hello says hi")
+          })
+          fmt.Println("listening on port 8080")
+          http.ListenAndServe(":8080", nil)
+      }
+      EOF
+      cat > ~/exam-hello/Dockerfile <<'EOF'
+      FROM golang:1.25-alpine
+      WORKDIR /src
+      COPY main.go .
+      RUN CGO_ENABLED=0 go build -o /server main.go
+      CMD ["/server"]
+      EOF
+    check: |
+      docker image inspect exam-hello:small >/dev/null 2>&1
+      [ "$(docker image inspect -f '{{.Size}}' exam-hello:small)" -lt 40000000 ]
+      ! docker run --rm --entrypoint /usr/local/go/bin/go exam-hello:small version >/dev/null 2>&1
+      [ "$(docker inspect -f '{{.State.Running}}' exam-hello 2>/dev/null)" = true ]
+      docker inspect -f '{{.Config.Image}}' exam-hello | grep -q '^exam-hello:small$'
+      curl -fsS --max-time 5 --retry 5 --retry-connrefused --retry-delay 1 http://localhost:8085/ | grep -q 'exam-hello says hi'
+    wait: 20
+    solution: |
+      cat > ~/exam-hello/Dockerfile <<'EOF'
+      FROM golang:1.25-alpine AS build
+      WORKDIR /src
+      COPY main.go .
+      RUN CGO_ENABLED=0 go build -o /server main.go
+
+      FROM scratch
+      COPY --from=build /server /server
+      CMD ["/server"]
+      EOF
+      docker build -t exam-hello:small ~/exam-hello
+      docker rm -f exam-hello >/dev/null 2>&1 || true
+      docker run -d --name exam-hello -p 8085:8080 exam-hello:small
+    hint: >-
+      Name the existing stage with `AS`, then add a second `FROM` with a small or empty base image and copy only
+      the compiled program into it with `COPY --from=…`. Do not forget `-p` when you run the container.
+    explain: >-
+      The first stage keeps the Go image and compiles. The second stage starts from `scratch` (or `alpine`) and
+      takes only `/server` with `COPY --from=build`. Because only the last stage becomes the image, the compiler is
+      left behind and the image shrinks from hundreds of megabytes to a few.
+
+  # ---------------------------------------------------------------- advanced
+  - id: init-facts
+    difficulty: 4
+    type: multi
+    prompt: Which statements about `docker run --init` are true? Select **all** that apply.
+    options:
+      - text: A small init program becomes PID 1, and your program runs as its child
+        correct: true
+      - text: It forwards signals such as SIGTERM to your program
+        correct: true
+      - text: It cleans up after child processes that have finished
+        correct: true
+      - text: It restarts your program when it crashes
+      - text: It makes the container run as a user other than root
+    explain: >-
+      `--init` puts a tiny init program in front of your app. It takes the special role of PID 1, passes signals on
+      and cleans up after finished child processes. Your program, no longer PID 1, then reacts to SIGTERM like any
+      normal process. It is not a supervisor: restarting is the job of a restart policy, and the user is set with
+      `USER` or `--user`.
+
+  - id: cap-drop-root
+    difficulty: 4
+    type: choice
+    prompt: |
+      ```bash
+      docker run --rm --cap-drop ALL alpine:3.20 chown nobody /tmp
+      ```
+
+      The container runs as root, and still the answer is `chown: /tmp: Operation not permitted`. Why?
+    options:
+      - text: Root's power is made of capabilities, and without `CHOWN` even root may not change the owner of a file
+        correct: true
+      - text: "`--cap-drop ALL` makes the program run as an ordinary user instead of as root"
+      - text: "`--cap-drop ALL` also makes the whole filesystem of the container read-only"
+      - text: The user `nobody` does not exist in the `alpine` image, so no file can be given to it
+    explain: >-
+      Linux splits the power of root into about 40 capabilities, and Docker gives a container 14 of them.
+      `--cap-drop ALL` removes them all: the user is still root (`id` says `uid=0`), but the kernel refuses every
+      action that needs a capability. `--cap-add CHOWN` would give this one back. The filesystem is still writable.
+
+  - id: task-sigterm
+    difficulty: 4
+    type: task
+    prompt: |
+      The container `exam-worker` runs a worker that knows how to shut down cleanly: when it receives SIGTERM, it
+      prints a goodbye line and exits with code 0.
+
+      But `docker stop exam-worker` takes 10 seconds, and the container ends with exit code 137 and no goodbye.
+      (Try it if you like; `docker start exam-worker` brings it back.)
+
+      The image `exam-worker:1` was built from the folder `~/exam-worker`. Find out why the worker never receives
+      the signal, and fix it.
+
+      Required end state:
+
+      - a container named `exam-worker`, created from an image named `exam-worker:1`
+      - you stopped it with `docker stop`, and it shut down **gracefully**: its exit code is `0` and the worker's
+        goodbye line is in its logs
+
+      You may change every file in `~/exam-worker` except `worker.sh`.
+    setup: |
+      docker rm -f exam-worker >/dev/null 2>&1 || true
+      mkdir -p ~/exam-worker
+      cat > ~/exam-worker/worker.sh <<'EOF'
+      #!/bin/sh
+      # The worker. It handles SIGTERM: it says goodbye and ends with code 0.
+      trap 'echo "worker: SIGTERM received, job saved, goodbye"; exit 0' TERM
+      echo "worker: started"
+      while true; do sleep 1; done
+      EOF
+      cat > ~/exam-worker/start.sh <<'EOF'
+      #!/bin/sh
+      # Start script: prepare the work folder, then run the worker.
+      echo "start.sh: preparing the work folder"
+      mkdir -p /tmp/work
+      sh /worker.sh
+      EOF
+      cat > ~/exam-worker/Dockerfile <<'EOF'
+      FROM alpine:3.20
+      COPY worker.sh start.sh /
+      CMD ["sh", "/start.sh"]
+      EOF
+      docker build -q -t exam-worker:1 ~/exam-worker >/dev/null
+      docker run -d --name exam-worker exam-worker:1 >/dev/null
+    check: |
+      docker inspect -f '{{.Config.Image}}' exam-worker 2>/dev/null | grep -q '^exam-worker:1$'
+      [ "$(docker inspect -f '{{.State.Status}} {{.State.ExitCode}}' exam-worker)" = "exited 0" ]
+      docker logs exam-worker 2>&1 | grep -q 'goodbye'
+    solution: |
+      cat > ~/exam-worker/start.sh <<'EOF'
+      #!/bin/sh
+      # Start script: prepare the work folder, then BECOME the worker.
+      echo "start.sh: preparing the work folder"
+      mkdir -p /tmp/work
+      exec sh /worker.sh
+      EOF
+      docker build -t exam-worker:1 ~/exam-worker
+      docker rm -f exam-worker
+      docker run -d --name exam-worker exam-worker:1
+      sleep 2
+      docker stop exam-worker
+    hint: >-
+      Which program is process number 1 in the container? `docker top exam-worker` lists the processes with their
+      parents. Then read `start.sh`: how does it start the worker, and what would make the worker *replace* the
+      script instead?
+    explain: >-
+      The `CMD` is in exec form, but it starts `start.sh`, and that script runs the worker as a **child**. PID 1 is
+      the script's shell, which ignores SIGTERM and passes nothing on. With `exec sh /worker.sh` the worker replaces
+      the shell and becomes PID 1 itself, so it receives the signal. (`--init` would make the stop fast, but the
+      worker would still be killed without its goodbye.)
+
+  - id: task-oom
+    difficulty: 4
+    type: task
+    prompt: |
+      The container `exam-cache` should be running, but it dies a few seconds after every start. The files it was
+      built from are in `~/exam-cache`.
+
+      Find out what ends it, then get it running.
+
+      Required end state:
+
+      - a container named `exam-cache`, created from the image `exam-cache:1`, is **running**, and its logs contain
+        the line `cache: ready`
+      - it still has a memory limit, of **at most 256 MB**
+
+      Do not change the image.
+    setup: |
+      docker rm -f exam-cache >/dev/null 2>&1 || true
+      mkdir -p ~/exam-cache
+      cat > ~/exam-cache/cache.sh <<'EOF'
+      #!/bin/sh
+      # A pretend in-memory cache: it loads 48 MB of data, then keeps it ready.
+      echo "cache: loading 48 MB of data into memory..."
+      exec awk 'BEGIN { data = sprintf("%48000000s", "x"); print "cache: ready, " length(data) " bytes loaded"; system("sleep 86400") }'
+      EOF
+      cat > ~/exam-cache/Dockerfile <<'EOF'
+      FROM alpine:3.20
+      COPY cache.sh /cache.sh
+      CMD ["sh", "/cache.sh"]
+      EOF
+      docker build -q -t exam-cache:1 ~/exam-cache >/dev/null
+      docker run -d --name exam-cache --memory 16m exam-cache:1 >/dev/null
+    check: |
+      [ "$(docker inspect -f '{{.State.Running}}' exam-cache 2>/dev/null)" = true ]
+      docker inspect -f '{{.Config.Image}}' exam-cache | grep -q '^exam-cache:1$'
+      m=$(docker inspect -f '{{.HostConfig.Memory}}' exam-cache); [ "$m" -gt 0 ] && [ "$m" -le 268435456 ]
+      docker logs exam-cache 2>&1 | grep -q 'cache: ready'
+    wait: 30
+    solution: |
+      docker rm -f exam-cache
+      docker run -d --name exam-cache --memory 128m exam-cache:1
+    hint: >-
+      `docker ps -a` shows the exit code, `docker logs exam-cache` what the app was doing, and
+      `docker inspect -f '{{.State.OOMKilled}}' exam-cache` who ended it. Then compare what the app needs with what
+      it is allowed: `docker inspect -f '{{.HostConfig.Memory}}' exam-cache` (in bytes).
+    explain: >-
+      Exit code 137 together with `OOMKilled: true` means the kernel killed the app for going over its memory limit:
+      it loads 48 MB, but was started with `--memory 16m`. The fix is a limit that fits the app, for example
+      `--memory 128m`, not removing the limit. A new container is the simplest way;
+      `docker update --memory 128m --memory-swap 256m exam-cache` followed by `docker start exam-cache` works too.
+
+  # ---------------------------------------------------------------- expert
+  - id: root-on-host
+    difficulty: 5
+    type: choice
+    prompt: |
+      Inside a container that was started with default options, `id` prints `uid=0(root)`.
+
+      On the host you look at the same process with `ps -o user,args -p <its host PID>`. Which user does the
+      host show, and why?
+    options:
+      - text: "`root`, because Docker uses no separate user namespace by default: user ID 0 inside is user ID 0 on the host"
+        correct: true
+      - text: "An unprivileged user such as `nobody`, because the pid namespace turns root into a harmless user"
+      - text: "The user who typed `docker run`, because containers belong to the person who started them"
+      - text: "No user at all, because processes in a container do not appear in the process list of the host"
+    explain: >-
+      A container's program is an ordinary process of the host, and `ps` there lists it. The **user** namespace is
+      the one namespace Docker does not use by default, so "root in the container" really is root on the host,
+      held back only by the other namespaces, the dropped capabilities and similar limits. That is why `USER`,
+      `--cap-drop` and `no-new-privileges` matter.
+
+  - id: nsenter-fill
+    difficulty: 5
+    type: fill
+    prompt: >-
+      A container was built `FROM scratch`: it has no shell and no tools. Its main process has the PID `4242` on
+      the host. Type the command that runs the host's `ip addr` inside the **network namespace** of that process.
+    accept:
+      - 'nsenter (-t|--target)[ =]?4242 (-n|--net)( --)? ip (-4 |-6 )?a(ddr(ess)?)?( show| list)?'
+      - 'nsenter (-n|--net) (-t|--target)[ =]?4242( --)? ip (-4 |-6 )?a(ddr(ess)?)?( show| list)?'
+      - 'nsenter -nt ?4242( --)? ip (-4 |-6 )?a(ddr(ess)?)?( show| list)?'
+    answer: nsenter -t 4242 -n ip addr
+    explain: >-
+      `nsenter` starts a program inside the namespaces of another process: `-t 4242` names the target process and
+      `-n` selects only its network namespace. The `ip` program is the host's own, so nothing has to exist in the
+      image. `docker inspect -f '{{.State.Pid}}' <container>` gives you the PID.
+
+  - id: task-readonly
+    difficulty: 5
+    type: task
+    prompt: |
+      Your security rules say that every container must run with a **read-only** root filesystem. Somebody started
+      a web server that way:
+
+      ```bash
+      docker run -d --name exam-ro --read-only -p 8089:80 nginx:1.27-alpine
+      ```
+
+      It exits right after it starts. Find out why, and replace it with a container that works.
+
+      Required end state:
+
+      - a container named `exam-ro`, from the image `nginx:1.27-alpine`, is **running**
+      - its root filesystem is still read-only
+      - `curl http://localhost:8089` returns the nginx welcome page
+    setup: |
+      docker rm -f exam-ro >/dev/null 2>&1 || true
+      docker run -d --name exam-ro --read-only -p 8089:80 nginx:1.27-alpine >/dev/null 2>&1 || true
+    check: |
+      [ "$(docker inspect -f '{{.State.Running}}' exam-ro 2>/dev/null)" = true ]
+      [ "$(docker inspect -f '{{.HostConfig.ReadonlyRootfs}}' exam-ro)" = true ]
+      docker inspect -f '{{.Config.Image}}' exam-ro | grep -q '^nginx:1.27-alpine$'
+      curl -fsS --max-time 5 --retry 5 --retry-connrefused --retry-delay 1 http://localhost:8089/ | grep -qi 'welcome to nginx'
+    wait: 20
+    solution: |
+      docker rm -f exam-ro
+      docker run -d --name exam-ro --read-only --tmpfs /var/cache/nginx --tmpfs /run -p 8089:80 nginx:1.27-alpine
+    hint: >-
+      `docker logs exam-ro` names the place nginx could not write to. `--tmpfs` gives a container a writable
+      folder in memory. Fix that error, start again and read the logs once more: there may be a second place.
+    explain: >-
+      nginx writes at start-up: temporary folders under `/var/cache/nginx`, and a file with its process number
+      under `/run`. On a read-only filesystem both fail, and the logs name them one after the other. A `--tmpfs`
+      mount for each of the two folders gives nginx the little writable space it needs, while everything else stays
+      read-only.
+
+  - id: task-secret
+    difficulty: 5
+    type: task
+    prompt: |
+      The folder `~/exam-secret` holds a build that needs an API token. It was built like this:
+
+      ```bash
+      cd ~/exam-secret
+      docker build --build-arg API_TOKEN=$(cat token.txt) -t exam-leaky:1 .
+      ```
+
+      Everybody who gets the image `exam-leaky:1` can read the token. (Check that for yourself.)
+
+      Build an image `exam-safe:1` from the same folder that does not leak:
+
+      - `exam-safe:1` contains the same file `/package.txt` as `exam-leaky:1`
+      - the token is nowhere in the image: not in its history, not in its settings, not in any of its layers
+
+      Change the `Dockerfile` as you need. Do not change `fetch.sh`.
+    setup: |
+      mkdir -p ~/.zero-to-hero/tmp ~/exam-secret
+      docker rmi -f exam-safe:1 exam-leaky:1 >/dev/null 2>&1 || true
+      tok="tok-$(head -c 6 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+      echo "$tok" > ~/.zero-to-hero/tmp/exam-secret.token
+      echo "$tok" > ~/exam-secret/token.txt
+      sum=$(printf '%s' "$tok" | sha256sum | cut -d' ' -f1)
+      cat > ~/exam-secret/fetch.sh <<EOF
+      #!/bin/sh
+      # Pretends to download a private package. It needs the API token as its first argument.
+      if [ "\$(printf '%s' "\$1" | sha256sum | cut -d' ' -f1)" != "$sum" ]; then
+        echo "fetch.sh: wrong or missing token" >&2
+        exit 1
+      fi
+      echo "private package 1.0" > /package.txt
+      echo "fetch.sh: package downloaded"
+      EOF
+      cat > ~/exam-secret/Dockerfile <<'EOF'
+      FROM alpine:3.20
+      COPY fetch.sh /fetch.sh
+      ARG API_TOKEN
+      RUN sh /fetch.sh "$API_TOKEN"
+      CMD ["cat", "/package.txt"]
+      EOF
+      docker build -q --build-arg API_TOKEN="$tok" -t exam-leaky:1 ~/exam-secret >/dev/null 2>&1
+    check: |
+      tok=$(cat ~/.zero-to-hero/tmp/exam-secret.token)
+      [ -n "$tok" ]
+      docker image inspect exam-safe:1 >/dev/null 2>&1
+      [ "$(docker run --rm exam-safe:1 cat /package.txt 2>/dev/null)" = "private package 1.0" ]
+      ! docker history --no-trunc exam-safe:1 | grep -q "$tok"
+      ! docker image inspect exam-safe:1 | grep -q "$tok"
+      d=$(mktemp -d); docker save exam-safe:1 | tar -x -C "$d"; n=0; for f in $(find "$d" -type f); do if grep -qa "$tok" "$f" || tar -xOf "$f" 2>/dev/null | grep -qa "$tok"; then n=1; fi; done; rm -rf "$d"; [ "$n" = 0 ]
+    solution: |
+      cd ~/exam-secret
+      cat > Dockerfile <<'EOF'
+      FROM alpine:3.20
+      COPY fetch.sh /fetch.sh
+      RUN --mount=type=secret,id=api_token sh /fetch.sh "$(cat /run/secrets/api_token)"
+      CMD ["cat", "/package.txt"]
+      EOF
+      docker build --secret id=api_token,src=token.txt -t exam-safe:1 .
+    hint: >-
+      `docker history --no-trunc exam-leaky:1` shows where the token went. A build can lend a secret to a single
+      `RUN` step: `--mount=type=secret,id=…` in the Dockerfile, and `--secret id=…,src=…` on the `docker build`
+      line. Inside that step the secret is a file under `/run/secrets/`.
+    explain: >-
+      A build argument that a `RUN` step uses is written into the image's history, so `ARG` must never carry a
+      secret. A secret mount lends the token to one step as the file `/run/secrets/api_token` and stores nothing:
+      not in the history, not in a layer. Copying `token.txt` into the image and deleting it afterwards would not
+      help, because the layer made by `COPY` keeps the file for ever.

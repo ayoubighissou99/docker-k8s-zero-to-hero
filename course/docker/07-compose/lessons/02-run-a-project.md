@@ -74,25 +74,6 @@ lab:
           volumes:
             cache-data:
       command: cd ~/shop && docker compose up -d
-      solution: |
-        mkdir -p ~/shop
-        cat > ~/shop/compose.yaml <<'EOF'
-        services:
-          web:
-            image: nginx:1.27-alpine
-            ports:
-              - "8090:80"
-            environment:
-              SHOP_NAME: Corner
-          cache:
-            image: redis:7-alpine
-            volumes:
-              - cache-data:/data
-
-        volumes:
-          cache-data:
-        EOF
-        cd ~/shop && docker compose up -d
       expect:
         test: |
           [ "$(docker inspect -f '{{.State.Running}}' shop-web-1 2>/dev/null)" = true ]
@@ -156,7 +137,7 @@ Look at the names. Compose puts the **project name** in front of everything, and
 | Volume | `shop_cache-data` | `project_volume` |
 | Containers | `shop-web-1` | `project-service-number` |
 
-These are ordinary containers, networks and volumes: `docker ps` and `docker network ls` show them too.
+These are ordinary containers, networks and volumes: `docker ps` and `docker network ls` show them too. To give a project another name, write `name: myshop` at the top of the file, or put `-p myshop` right after `docker compose`.
 
 ## Look around
 

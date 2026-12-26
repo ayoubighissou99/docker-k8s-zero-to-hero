@@ -2,17 +2,17 @@
 title: "Capstone: build your own three-service app"
 scene:
   title: One request through three services
-  grid: [24, 16]
+  grid: [30, 16]
   boxes:
-    - {id: front, label: network front, at: [6, 5.5], size: [12, 7.5], tone: blue}
-    - {id: back, label: network back, at: [12, 4.5], size: [12, 9], tone: purple}
+    - {id: front, label: network front, at: [6.6, 5.5], size: [15.6, 7.5], tone: blue}
+    - {id: back, label: network back, at: [14.4, 4.5], size: [15.6, 9], tone: purple}
   nodes:
-    - {id: you, kind: browser, label: You, sub: port 8096, at: [0, 7.5], size: [5, 3.5]}
-    - {id: src, kind: folder, label: ./api, sub: Dockerfile + code, at: [12, 0], size: [6, 3]}
-    - {id: web, kind: container, label: web, sub: nginx, at: [6.5, 7.5], size: [5, 3.5], hidden: true}
-    - {id: api, kind: container, label: api, sub: your code, at: [12.5, 7.5], size: [5, 3.5], hidden: true}
-    - {id: redis, kind: container, label: redis, sub: database, at: [18.5, 7.5], size: [5, 3.5], hidden: true}
-    - {id: vol, kind: volume, label: redis-data, at: [18.25, 14], size: [5.5, 2]}
+    - {id: you, kind: browser, label: You, sub: port 8096, at: [0, 7.5], size: [5.8, 3.5]}
+    - {id: src, kind: folder, label: ./api, sub: Dockerfile + code, at: [15.3, 0], size: [6, 3]}
+    - {id: web, kind: container, label: web, sub: nginx, at: [7.6, 7.5], size: [5.8, 3.5], hidden: true}
+    - {id: api, kind: container, label: api, sub: your code, at: [15.4, 7.5], size: [5.8, 3.5], hidden: true}
+    - {id: redis, kind: container, label: redis, sub: database, at: [23.2, 7.5], size: [5.8, 3.5], hidden: true}
+    - {id: vol, kind: volume, label: redis-data, at: [22.8, 13.7], size: [6.6, 2.3]}
   links:
     - {from: you, to: web}
     - {from: web, to: api}
@@ -98,44 +98,6 @@ lab:
           signal.signal(signal.SIGTERM, lambda *args: sys.exit(0))  # stop quickly when asked
           print("api: ready on port 8000", flush=True)
           HTTPServer(("", 8000), Handler).serve_forever()
-      solution: |
-        mkdir -p ~/counter/api
-        cat > ~/counter/api/app.py <<'EOF'
-        import os
-        import signal
-        import socket
-        import sys
-        from http.server import BaseHTTPRequestHandler, HTTPServer
-
-        REDIS_HOST = os.environ.get("REDIS_HOST", "redis")
-        GREETING = open("greeting.txt").read().strip()
-
-
-        def ask_redis(command):
-            """Send one command to Redis and return its answer as text."""
-            with socket.create_connection((REDIS_HOST, 6379), timeout=2) as conn:
-                conn.sendall(command.encode() + b"\r\n")
-                return conn.recv(100).decode().strip()
-
-
-        class Handler(BaseHTTPRequestHandler):
-            def do_GET(self):
-                if self.path != "/":
-                    self.send_error(404)
-                    return
-                visits = ask_redis("INCR visits").lstrip(":")
-                text = f"{GREETING} You are visitor number {visits}.\n"
-                self.send_response(200)
-                self.send_header("Content-Type", "text/plain")
-                self.end_headers()
-                self.wfile.write(text.encode())
-
-
-        ask_redis("PING")  # stop here, with an error, if Redis does not answer
-        signal.signal(signal.SIGTERM, lambda *args: sys.exit(0))  # stop quickly when asked
-        print("api: ready on port 8000", flush=True)
-        HTTPServer(("", 8000), Handler).serve_forever()
-        EOF
       expect:
         test: |
           grep -q 'INCR visits' ~/counter/api/app.py
@@ -144,11 +106,6 @@ lab:
         path: counter/api/greeting.txt
         content: |
           Hello!
-      solution: |
-        mkdir -p ~/counter/api
-        cat > ~/counter/api/greeting.txt <<'EOF'
-        Hello!
-        EOF
       expect:
         test: |
           [ -s ~/counter/api/greeting.txt ]
@@ -161,19 +118,10 @@ lab:
           COPY . .
           EXPOSE 8000
           CMD ["python", "app.py"]
-      solution: |
-        mkdir -p ~/counter/api
-        cat > ~/counter/api/Dockerfile <<'EOF'
-        FROM python:3.12-alpine
-        WORKDIR /app
-        COPY . .
-        EXPOSE 8000
-        CMD ["python", "app.py"]
-        EOF
       expect:
         test: |
           grep -q '^FROM python' ~/counter/api/Dockerfile
-    - do: "The front door is nginx. This small configuration file tells it to pass every request on to the service `api`, port 8000."
+    - do: "The front door is nginx. This small configuration file tells it to pass every request on to the service `api`, port 8000. Then look at the whole folder: `tree` draws it."
       file:
         path: counter/web/default.conf
         content: |
@@ -183,19 +131,12 @@ lab:
                   proxy_pass http://api:8000;
               }
           }
-      solution: |
-        mkdir -p ~/counter/web
-        cat > ~/counter/web/default.conf <<'EOF'
-        server {
-            listen 80;
-            location / {
-                proxy_pass http://api:8000;
-            }
-        }
-        EOF
+      command: tree ~/counter
       expect:
+        cmd: '^(tree|ls|find)\b.*\bcounter\b'
         test: |
           grep -q 'proxy_pass http://api:8000' ~/counter/web/default.conf
+      note: "Two folders: `api` holds everything that goes into your image, `web` holds the configuration of nginx. The Compose file comes next, at the top of `counter`, and refers to both with paths that start with `./`."
     - do: "Now the Compose file that ties it all together. Read it line by line: you know every key. Then start the project. The first `up` builds the image for `api`, so it takes a little longer."
       file:
         path: counter/compose.yaml
@@ -242,52 +183,6 @@ lab:
           volumes:
             redis-data:
       command: cd ~/counter && docker compose up -d
-      solution: |
-        mkdir -p ~/counter
-        cat > ~/counter/compose.yaml <<'EOF'
-        services:
-          web:
-            image: nginx:1.27-alpine
-            ports:
-              - "${WEB_PORT:-8096}:80"
-            volumes:
-              - ./web/default.conf:/etc/nginx/conf.d/default.conf:ro
-            networks:
-              - front
-            depends_on:
-              - api
-
-          api:
-            build: ./api
-            environment:
-              REDIS_HOST: redis
-            networks:
-              - front
-              - back
-            depends_on:
-              redis:
-                condition: service_healthy
-
-          redis:
-            image: redis:7-alpine
-            volumes:
-              - redis-data:/data
-            networks:
-              - back
-            healthcheck:
-              test: ["CMD", "redis-cli", "ping"]
-              interval: 3s
-              timeout: 2s
-              retries: 5
-
-        networks:
-          front:
-          back:
-
-        volumes:
-          redis-data:
-        EOF
-        cd ~/counter && docker compose up -d
       expect:
         test: |
           [ "$(docker inspect -f '{{.State.Running}}' counter-web-1 2>/dev/null)" = true ]
@@ -311,11 +206,6 @@ lab:
         content: |
           Welcome back!
       command: cd ~/counter && docker compose up -d --build
-      solution: |
-        cat > ~/counter/api/greeting.txt <<'EOF'
-        Welcome back!
-        EOF
-        cd ~/counter && docker compose up -d --build
       expect:
         test: |
           curl -fsS --max-time 5 http://localhost:8096 | grep -q 'Welcome back'
