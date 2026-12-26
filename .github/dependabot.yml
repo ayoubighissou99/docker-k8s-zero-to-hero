@@ -1,13 +1,19 @@
 # Keeps the things learners never see up to date: the base image, the Node
 # packages inside the lab, and the CI actions.
+#
+# open-pull-requests-limit: 0 pauses version updates (security updates still
+# arrive). Raise it once the repository is public and CI minutes are free.
 version: 2
 updates:
   - package-ecosystem: docker
     directory: /
     schedule: { interval: weekly }
+    open-pull-requests-limit: 0
   - package-ecosystem: npm
     directory: /app
     schedule: { interval: weekly }
+    open-pull-requests-limit: 0
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: monthly }
+    open-pull-requests-limit: 0
