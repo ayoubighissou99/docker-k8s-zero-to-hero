@@ -64,7 +64,7 @@ lab:
       command: lsns -p $(docker inspect -f '{{.State.Pid}}' inside)
       expect:
         cmd: '^(lsns\b|ls\b.*/proc/.*/ns)'
-      note: "The lines `mnt`, `uts`, `ipc`, `pid` and `net` show `sleep 3600` alone in its own namespaces. The `user` line names another program: that namespace is shared with the host, so root in this container is the host's root."
+      note: "The lines `mnt`, `uts`, `ipc`, `pid` and `net` (and two more kinds, `cgroup` and `time`) show `sleep 3600` alone in its own namespaces. The `user` line names another program: that namespace is shared with the host, so root in this container is the host's root."
     - do: "Run the host's `ip addr` **inside the container's network namespace**. `-t` gives the target PID, `-n` enters only its net namespace."
       command: nsenter -t $(docker inspect -f '{{.State.Pid}}' inside) -n ip addr
       expect:

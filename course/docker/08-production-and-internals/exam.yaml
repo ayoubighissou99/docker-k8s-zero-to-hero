@@ -344,7 +344,7 @@ questions:
     explain: >-
       The first stage keeps the Go image and compiles. The second stage starts from `scratch` (or `alpine`) and
       takes only `/server` with `COPY --from=build`. Because only the last stage becomes the image, the compiler is
-      left behind and the image shrinks from hundreds of megabytes to a few.
+      left behind, and the image shrinks from more than 400 MB on disk to about 12 MB.
 
   # ---------------------------------------------------------------- advanced
   - id: init-facts

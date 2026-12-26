@@ -90,7 +90,7 @@ lab:
         test: |
           [ "$(docker inspect -f '{{.State.Health.Status}}' hc 2>/dev/null)" = unhealthy ]
       wait: 40
-      note: "To see why, read the record of the last checks: `docker inspect -f '{{json .State.Health}}' hc | jq` (`jq` only makes the JSON readable). Each entry has the exit code and the output of one check."
+      note: "To see why, read the record of the last checks: `docker inspect -f '{{json .State.Health}}' hc | jq` (`jq` only makes the JSON readable). Each entry has the exit code and the output of one check, here `wget: server returned error: HTTP/1.1 403 Forbidden`."
     - do: "So what did Docker do about it? Print the container's state, its health, and how often it was restarted."
       command: docker inspect -f '{{.State.Status}} {{.State.Health.Status}} restarts={{.RestartCount}}' hc
       expect:

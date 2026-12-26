@@ -73,12 +73,12 @@ lab:
         cmd: '^docker (image |buildx )?build\b.*\bvault:leaky\b'
         test: |
           docker history --no-trunc vault:leaky 2>/dev/null | grep -q 'tok-4f9a2c7e'
-      note: "The build worked, and nothing looks wrong. The token is not in any file of the image."
+      note: "The build worked, and the token is not in any file of the image. But the builder printed a warning, `SecretsUsedInArgOrEnv`: it guessed from the name `TOKEN` what you are about to see."
     - do: "Now play someone who pulled this image. Print the instructions it was built from. `--no-trunc` shows the lines in full; `--format '{{.CreatedBy}}'` keeps only the instruction of each layer."
       command: docker history --no-trunc --format '{{.CreatedBy}}' vault:leaky
       expect:
         cmd: '^docker (image )?history\b.*\bvault:leaky\b'
-      note: "Look at the `RUN` line: `TOKEN=tok-4f9a2c7e`, readable by everyone who has the image. The builder records the build arguments a step used."
+      note: "Look at the lines `RUN |1 TOKEN=tok-4f9a2c7e …` and `ARG TOKEN=tok-4f9a2c7e`: the token, readable by everyone who has the image. The builder records the build arguments that a step used."
     - do: "The safe version has no `ARG`. The `RUN` step asks for a **secret mount** and reads the token from the file `/run/secrets/token`. Replace the Dockerfile and build with `--secret`: `id` is the name of the secret, `src` the file it comes from."
       file:
         path: vault/Dockerfile
@@ -104,7 +104,7 @@ lab:
       command: docker history --no-trunc --format '{{.CreatedBy}}' vault:safe
       expect:
         cmd: '^docker (image )?history\b.*\bvault:safe\b'
-      note: "The `RUN` line names the secret mount, but the token itself appears nowhere. It was lent to one build step and never stored."
+      note: "The `RUN` line shows the path `/run/secrets/token`, but the token itself appears nowhere. It was lent to one build step and never stored. Even the folder `/run/secrets` is absent from the finished image."
     - do: "Your turn, for a secret at **run time**. Start a container named `reader` from `alpine:3.20` that runs `sleep 3600` in the background and can read the token as the file `/run/secrets/token`. Mount `~/vault/token.txt` there, read-only. Do not use `-e`."
       solution: |
         docker rm -f reader >/dev/null 2>&1 || true

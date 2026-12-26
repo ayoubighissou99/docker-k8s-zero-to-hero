@@ -88,7 +88,7 @@ lab:
           [ "$(docker inspect -f '{{.HostConfig.NanoCpus}}' capped)" = 1000000000 ]
           docker inspect -f '{{index .HostConfig.LogConfig.Config "max-size"}}' capped | grep -qiE '^5mb?$'
           [ "$(docker inspect -f '{{index .HostConfig.LogConfig.Config "max-file"}}' capped)" = 3 ]
-      note: "This container can never use more than 128 MB of memory, one processor and 15 MB of log files, whatever happens inside it. Clean up with `docker rm -f greedy busy capped`."
+      note: "This container can never use more than 128 MB of memory, one processor and 15 MB of log files, whatever happens inside it. When a log file is full, Docker renames it to `…-json.log.1` and starts a new one. Clean up with `docker rm -f greedy busy capped`."
 ---
 All containers on a machine share its memory, its processors and its disk. By default, each of them may take as much as it wants. One app that leaks memory, or one that logs too much, can bring down everything else on the host. In production you set limits.
 

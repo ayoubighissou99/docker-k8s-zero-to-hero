@@ -34,7 +34,7 @@ scene:
       do:
         - send: {from: bin, to: bin2, label: COPY --from, tone: purple}
         - show: [bin2]
-    - say: "Only the **last** stage becomes your image. Stage 1 is left behind: you ship a few megabytes instead of hundreds."
+    - say: "Only the **last** stage becomes your image. Stage 1 is left behind: the image now takes about 12 MB on disk instead of more than 400 MB."
       do:
         - focus: [s2, base2, bin2]
         - set: {id: bin2, sub: all that you ship, state: ok}
@@ -111,7 +111,7 @@ lab:
       command: docker images hello
       expect:
         cmd: '^docker (images|image (ls|list))\b'
-      note: "Hundreds of megabytes, for a program that prints one line. Nearly all of it is the Go compiler, which the running program never uses."
+      note: "`DISK USAGE` (Level 3: the space on your disk) is over 400 MB, for a program that prints one line. Nearly all of it is the Go compiler, which the running program never uses."
     - do: "Now two stages. The first four lines are the same, plus a name: `AS build`. The second stage starts from `scratch` and copies only the program. Replace the Dockerfile, then build under a new tag."
       file:
         path: hello/Dockerfile
@@ -147,7 +147,7 @@ lab:
       command: docker images hello
       expect:
         cmd: '^docker (images|image (ls|list))\b'
-      note: "`hello:small` is a few megabytes: the program and nothing else. Same program, same behaviour, a tiny fraction of the download."
+      note: "`hello:small` takes about 12 MB on disk instead of over 400 MB, and its `CONTENT SIZE`, the part that is downloaded, fell from over 80 MB to about 4 MB. Same program, same behaviour."
     - do: "Run the small image and publish its port 8080 as port 8081 of the lab."
       command: docker run -d --name hello -p 8081:8080 hello:small
       expect:
