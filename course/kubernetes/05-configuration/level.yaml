@@ -1,0 +1,19 @@
+id: k8s-05
+title: "Configuration: ConfigMaps and Secrets"
+tier: Intermediate
+summary: Keep settings and passwords out of your images.
+minutes: 90
+objectives:
+  - Explain why configuration lives outside the image, and what **ConfigMaps** and **Secrets** are for
+  - Create ConfigMaps and Secrets from the command line, from files and from manifests
+  - Hand their values to containers as environment variables and as mounted files
+  - Predict what running Pods see after a change, and roll the change out with `kubectl rollout restart`
+  - Diagnose and fix a Pod stuck in `CreateContainerConfigError`
+lessons:
+  - 01-why-configuration
+  - 02-configmaps
+  - 03-configmap-as-env
+  - 04-configmap-as-files
+  - 05-secrets
+  - 06-changing-configuration
+  - 07-missing-references

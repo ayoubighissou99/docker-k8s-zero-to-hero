@@ -1,0 +1,19 @@
+id: docker-02
+title: Working with Containers
+tier: Beginner
+summary: Go inside containers, give them ports and settings, and look at what they are doing.
+minutes: 80
+objectives:
+  - Run any command in a container, including a shell that you type into
+  - Work inside a running container with `docker exec`
+  - Publish a container's port so that it can be reached from outside
+  - Configure a container with environment variables
+  - Inspect a container and make it restart by itself
+lessons:
+  - 01-run-any-command
+  - 02-interactive-shell
+  - 03-docker-exec
+  - 04-publishing-ports
+  - 05-environment-variables
+  - 06-looking-closer
+  - 07-restart-policies

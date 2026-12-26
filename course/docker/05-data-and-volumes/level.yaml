@@ -1,0 +1,19 @@
+id: docker-05
+title: Data and Volumes
+tier: Intermediate
+summary: Keep data when containers die, and share files with them.
+minutes: 90
+objectives:
+  - Explain why data written inside a container disappears with it
+  - Keep data in a **named volume** and prove that it survives the container
+  - Share a folder of the host with a container using a **bind mount**
+  - Choose between a volume, a bind mount and a `tmpfs` mount
+  - Back up a volume, restore it, and clean up volumes that nobody uses
+lessons:
+  - 01-data-dies-with-the-container
+  - 02-named-volumes
+  - 03-a-database-that-remembers
+  - 04-bind-mounts
+  - 05-choosing-a-mount
+  - 06-anonymous-volumes
+  - 07-sharing-and-backup

@@ -1,0 +1,19 @@
+id: k8s-09
+title: Scheduling and Workload Types
+tier: Advanced
+summary: Control where Pods land, and pick the right controller for the job.
+minutes: 120
+objectives:
+  - Explain how the scheduler filters and scores nodes, and read why a Pod stays `Pending`
+  - Steer Pods with node labels, affinity, anti-affinity, taints and tolerations
+  - Empty a node for maintenance with `cordon` and `drain`, protected by a PodDisruptionBudget
+  - Run one Pod per node with a DaemonSet, and work that finishes with Jobs and CronJobs
+  - Choose the right controller for a workload
+lessons:
+  - 01-how-the-scheduler-decides
+  - 02-node-labels-and-affinity
+  - 03-spreading-pods
+  - 04-taints-and-tolerations
+  - 05-daemonsets
+  - 06-node-maintenance
+  - 07-jobs-and-cronjobs

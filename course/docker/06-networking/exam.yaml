@@ -1,0 +1,552 @@
+intro: >-
+  Five of the questions are hands-on: you solve them in the terminal and the lab checks the result.
+  In two of them something is broken, and your job is to find out why and repair it.
+
+questions:
+  # ---------------------------------------------------------------- warm-up
+  - id: default-network
+    difficulty: 1
+    type: choice
+    prompt: You start a container with `docker run -d nginx`, without a `--network` option. Which network is it connected to?
+    options:
+      - text: The default network named `bridge`
+        correct: true
+      - text: The network named `host`
+      - text: The network named `none`
+      - text: No network, until you run `docker network connect`
+    explain: >-
+      Without `--network`, Docker plugs every new container into the default bridge network, which is called `bridge`.
+      `host` and `none` are special settings that you only get when you ask for them.
+
+  - id: localhost-inside
+    difficulty: 1
+    type: choice
+    prompt: A program **inside** a container connects to `localhost`. Where does that connection go?
+    options:
+      - text: To the same container
+        correct: true
+      - text: To the machine that runs Docker
+      - text: To the container that was started first
+      - text: To the Docker engine
+    explain: >-
+      Every container has its own network stack with its own loopback interface. `localhost` always means
+      "this very machine", and inside a container that is the container itself. To reach the Docker host or
+      another container, a program needs their name or address.
+
+  - id: network-create
+    difficulty: 1
+    type: fill
+    prompt: Type the command that creates a network named `backend`.
+    accept:
+      - 'docker network create( (-d|--driver)[ =]bridge)? backend'
+      - 'docker network create backend (-d|--driver)[ =]bridge'
+    answer: docker network create backend
+    explain: >-
+      `docker network create NAME` makes a user-defined bridge network. Containers join it with
+      `docker run --network backend …`.
+
+  - id: run-network-option
+    difficulty: 1
+    type: choice
+    prompt: Which option of `docker run` plugs the new container into an existing network named `front`?
+    options:
+      - text: "`--network front`"
+        correct: true
+      - text: "`--network-alias front`"
+      - text: "`--name front`"
+      - text: "`-p front:80`"
+    explain: >-
+      `--network` chooses the network a new container is plugged into. `--network-alias` only adds an extra
+      name for the container on that network, `--name` names the container, and `-p` publishes a port.
+
+  - id: dns-by-name
+    difficulty: 1
+    type: choice
+    prompt: What does Docker's built-in DNS server do for the containers on a user-defined network?
+    options:
+      - text: It translates a container's name into the address that container has right now
+        correct: true
+      - text: It gives every container an IP address that never changes
+      - text: It publishes the containers' ports on the host
+      - text: It blocks traffic that comes from other networks
+    explain: >-
+      DNS is a phone book: name in, address out. Docker keeps it up to date for each user-defined network, so
+      `http://api` keeps working even when `api` is replaced by a new container with another address.
+      Addresses are not fixed, and publishing ports is the job of `-p`.
+
+  # ---------------------------------------------------------------- core
+  - id: default-bridge-name
+    difficulty: 2
+    type: choice
+    prompt: |
+      Both containers are started **without** a `--network` option:
+
+      ```bash
+      docker run -d --name hello traefik/whoami
+      docker run -d --name box busybox:1.36 sleep 1d
+      docker exec box ping -c 1 hello
+      ```
+
+      What does the last command print, and why?
+    options:
+      - text: "`bad address 'hello'`: on the default bridge, container names are not translated into addresses"
+        correct: true
+      - text: "A reply from `hello`: containers on the same network always know each other's names"
+      - text: "`Network is unreachable`: containers on the default bridge cannot talk to each other"
+      - text: "`Connection refused`: the port of `hello` has not been published"
+    explain: >-
+      Both containers are on the default bridge. They can reach each other there, but only by IP address:
+      name lookup exists on user-defined networks only. Published ports play no part between containers.
+
+  - id: why-names
+    difficulty: 2
+    type: choice
+    prompt: Why should an application's configuration contain the **name** of its database container (`db`) rather than its IP address (`172.19.0.2`)?
+    options:
+      - text: Docker hands out addresses again at every start, so the address can change; the name is looked up at each connection
+        correct: true
+      - text: Connections made by name are encrypted; connections made by address are not
+      - text: An IP address can only be used after the port has been published
+      - text: On a user-defined network, connecting by IP address is blocked
+    explain: >-
+      A container receives a free address each time it starts, so an address written into a configuration can
+      point at nothing, or at another container, tomorrow. The name stays the same and Docker's DNS always answers
+      with the current address. Connecting by address does work; it is just not reliable.
+
+  - id: expose-vs-publish
+    difficulty: 2
+    type: choice
+    prompt: |
+      The Dockerfile of the image `shop` contains the line `EXPOSE 8000`. You run:
+
+      ```bash
+      docker run -d --name shop shop
+      ```
+
+      Can a browser on another computer open the application on port 8000 of the Docker host?
+    options:
+      - text: No. `EXPOSE` only documents the port; nothing is opened on the host until you publish with `-p` or `-P`
+        correct: true
+      - text: Yes. `EXPOSE 8000` opens port 8000 on the host when the container starts
+      - text: Yes, but only after `docker network connect bridge shop`
+      - text: No. A port named by `EXPOSE` can only be reached with `--network host`
+    explain: >-
+      `EXPOSE` is a label that says which port the program listens on. It opens nothing. To let outsiders in you
+      publish the port: `-p 8000:8000`, or `-P`, which publishes every exposed port on a free host port.
+
+  - id: user-defined-facts
+    difficulty: 2
+    type: multi
+    prompt: Which statements about a **user-defined** bridge network are true? Select **all** that apply.
+    options:
+      - text: Its containers can reach each other by container name
+        correct: true
+      - text: Containers that are only on other networks cannot reach its members
+        correct: true
+      - text: Its containers cannot reach the internet
+      - text: Two of its containers can only talk after a port is published with `-p`
+    explain: >-
+      A user-defined network gives its members name lookup and separates them from containers on other networks.
+      Outgoing traffic to the internet still works, and members talk to each other directly on their container
+      ports: publishing is only for traffic from outside Docker.
+
+  - id: task-network-by-name
+    difficulty: 2
+    type: task
+    prompt: |
+      Build this:
+
+      - a network named `exam-net`
+      - a container named `exam-api` from the image `traefik/whoami`, connected to `exam-net`
+      - a container named `exam-client` from the image `busybox:1.36`, running the command `sleep 1d`, connected to `exam-net`
+
+      Both containers must keep running, and `exam-client` must be able to fetch `http://exam-api` **by name**.
+    setup: |
+      docker rm -f exam-api exam-client >/dev/null 2>&1 || true
+      docker rm -f $(docker ps -aq --filter network=exam-net) >/dev/null 2>&1 || true
+      docker network rm exam-net >/dev/null 2>&1 || true
+    check: |
+      [ "$(docker inspect -f '{{.State.Running}}' exam-api 2>/dev/null)" = true ]
+      [ "$(docker inspect -f '{{.State.Running}}' exam-client 2>/dev/null)" = true ]
+      docker inspect -f '{{json .NetworkSettings.Networks}}' exam-api | grep -q '"exam-net"'
+      docker inspect -f '{{json .NetworkSettings.Networks}}' exam-client | grep -q '"exam-net"'
+      docker exec exam-client wget -qO- -T 3 http://exam-api | grep -q "Hostname: $(docker inspect -f '{{.Config.Hostname}}' exam-api)"
+    wait: 5
+    solution: |
+      docker network create exam-net
+      docker run -d --name exam-api --network exam-net traefik/whoami
+      docker run -d --name exam-client --network exam-net busybox:1.36 sleep 1d
+    hint: "Create the network first. Each `docker run` then needs the option that plugs the container into it. Test with `docker exec exam-client wget -qO- -T 3 http://exam-api`."
+    explain: >-
+      Name lookup only exists on user-defined networks, so both containers must be started with
+      `--network exam-net` (or connected to it afterwards). No port is published: containers on the same
+      network talk to each other directly.
+
+  # ---------------------------------------------------------------- applied
+  - id: port-output
+    difficulty: 3
+    type: choice
+    prompt: |
+      ```bash
+      $ docker port web
+      80/tcp -> 127.0.0.1:8080
+      ```
+
+      From where can port 8080 be opened?
+    options:
+      - text: Only from the Docker host itself, for example with `curl http://localhost:8080` there
+        correct: true
+      - text: From every computer that can reach the Docker host
+      - text: From nowhere, because `127.0.0.1` is the container's own loopback address
+      - text: Only from other containers on the same network
+    explain: >-
+      The right-hand side is what was opened on the **host**: port 8080, on the host's address `127.0.0.1` only
+      (the container was started with `-p 127.0.0.1:8080:80`). Other computers would need `0.0.0.0:8080`,
+      which means "all addresses". Other containers do not use published ports: they call `web` on port 80.
+
+  - id: connect-fill
+    difficulty: 3
+    type: fill
+    prompt: A running container named `api` is on the network `front`. Type the command that **also** connects it to the existing network `back`.
+    accept:
+      - 'docker network connect back api'
+    answer: docker network connect back api
+    explain: >-
+      `docker network connect NETWORK CONTAINER` plugs a container into one more network, without a restart.
+      The network comes first, then the container. `--network` only exists on `docker run`, when the container is created.
+
+  - id: container-port-between
+    difficulty: 3
+    type: choice
+    prompt: |
+      ```bash
+      docker network create front
+      docker run -d --name shop --network front -p 3061:80 traefik/whoami
+      docker run -d --name web --network front nginx:1.27-alpine
+      ```
+
+      Which URL must a program **inside `web`** use to reach `shop`?
+    options:
+      - text: "`http://shop` (port 80)"
+        correct: true
+      - text: "`http://shop:3061`"
+      - text: "`http://localhost:3061`"
+      - text: "`http://0.0.0.0:3061`"
+    explain: >-
+      Containers on the same network call each other by name on the **container** port, here 80. Port 3061 exists
+      only on the host, so `shop:3061` is refused, and `localhost` inside `web` is `web` itself.
+
+  - id: none-network
+    difficulty: 3
+    type: choice
+    prompt: A container has one job, to compress the files in a volume. For safety it must be **unable** to send or receive anything over a network. Which choice gives you that?
+    options:
+      - text: "`--network none`"
+        correct: true
+      - text: "`--network host`"
+      - text: A user-defined network with no other members
+      - text: Leaving out every `-p` option
+    explain: >-
+      With `--network none` the container has only its loopback interface: no address, no way out, no way in.
+      A user-defined network without other members still lets the container reach the internet, and leaving out
+      `-p` only stops traffic coming in from outside. `--network host` gives the most access of all.
+
+  - id: task-loopback-port
+    difficulty: 3
+    type: task
+    prompt: |
+      Start a container that fulfils all of this:
+
+      - its name is `exam-private`
+      - it uses the image `traefik/whoami` and keeps running in the background
+      - its port 80 is published on port **3161** of the lab machine
+      - that port can be opened **only from the lab machine itself** (`127.0.0.1`), not from other computers
+    setup: |
+      docker rm -f exam-private >/dev/null 2>&1 || true
+    check: |
+      [ "$(docker inspect -f '{{.State.Running}}' exam-private 2>/dev/null)" = true ]
+      [ "$(docker inspect -f '{{range (index .NetworkSettings.Ports "80/tcp")}}{{.HostIp}}:{{.HostPort}} {{end}}' exam-private)" = "127.0.0.1:3161 " ]
+      curl -fsS --max-time 5 http://127.0.0.1:3161 | grep -q 'Hostname:'
+    wait: 5
+    solution: |
+      docker run -d --name exam-private -p 127.0.0.1:3161:80 traefik/whoami
+    hint: "`-p` accepts three parts: the address of the host to listen on, the host port, and the container port. Check your result with `docker port exam-private`."
+    explain: >-
+      `-p 127.0.0.1:3161:80` opens port 3161 on the host's loopback address only, so only programs on the host
+      can connect. Plain `-p 3161:80` would listen on all addresses (`0.0.0.0`) and let other computers in.
+
+  # ---------------------------------------------------------------- advanced
+  - id: two-networks-no-routing
+    difficulty: 4
+    type: choice
+    prompt: "`web` is on the network `front`. `api` is on `front` **and** `back`. `db` is on `back`. What happens when `web` runs `ping -c 1 db`?"
+    options:
+      - text: "It fails with `bad address`: `web` and `db` share no network, and `api` does not pass traffic along"
+        correct: true
+      - text: "It works: the request travels through `api`, which is on both networks"
+      - text: It works by name, but only for the ports that `db` has published
+      - text: It fails until `web` is restarted, and works afterwards
+    explain: >-
+      Two containers can talk only if they share a network. A container on two networks is not a router between
+      them: `api` can talk to both sides, but `web` cannot see `db`. That is exactly why the database is put
+      on a separate network.
+
+  - id: reach-db
+    difficulty: 4
+    type: multi
+    prompt: |
+      `web` is only on the network `front`. `db` is only on the network `back`.
+
+      Each line below is done **on its own**. Which ones let `web` reach `db` by the name `db`? Select **all** that apply.
+    options:
+      - text: "`docker network connect back web`"
+        correct: true
+      - text: "`docker network connect front db`"
+        correct: true
+      - text: "`docker restart web`"
+      - text: Removing `db` and running it again with `-p 6379:6379` added
+    explain: >-
+      The two containers need one network in common. It does not matter which of them joins the other's network.
+      A restart changes nothing about membership, and a published port opens a door on the **host**: the name `db`
+      stays unknown on `front`.
+
+  - id: host-mode-p
+    difficulty: 4
+    type: choice
+    prompt: |
+      ```bash
+      docker run -d --name site --network host -p 8080:80 nginx
+      ```
+
+      What is the result?
+    options:
+      - text: nginx listens directly on port 80 of the Docker host; `-p` is ignored with a warning
+        correct: true
+      - text: The site can be opened on port 8080 of the host, and not on port 80
+      - text: The container does not start, because `--network host` and `-p` cannot be combined
+      - text: The site can be opened on both port 80 and port 8080 of the host
+    explain: >-
+      With `--network host` the container uses the host's own network stack, so nginx occupies the host's port 80
+      itself. There is nothing to forward: Docker prints a warning that published ports are discarded, and starts
+      the container anyway.
+
+  - id: tools-fill
+    difficulty: 4
+    type: fill
+    prompt: |
+      Type **one** command that runs `nslookup db` in a throw-away container from the image `busybox:1.36`, connected to the network `shop`.
+
+      The container must be removed automatically when the command ends.
+    accept:
+      - 'docker (container )?run( -(it|ti|i|t))* --rm( -(it|ti|i|t))* --(network|net)[= ]shop( -(it|ti|i|t))* busybox:1\.36 nslookup db'
+      - 'docker (container )?run( -(it|ti|i|t))* --(network|net)[= ]shop( -(it|ti|i|t))* --rm( -(it|ti|i|t))* busybox:1\.36 nslookup db'
+    answer: docker run --rm --network shop busybox:1.36 nslookup db
+    explain: >-
+      `--rm` removes the container when its command ends, and `--network shop` puts it on the network you want
+      to look at, so it asks that network's DNS server. This throw-away tools container is the standard way to
+      test a network from the inside.
+
+  - id: task-fix-unreachable
+    difficulty: 4
+    type: task
+    prompt: |
+      Two containers are running: `exam-shop` and `exam-stock`.
+
+      `exam-shop` must be able to fetch `http://exam-stock`, but this command fails:
+
+      ```bash
+      docker exec exam-shop wget -qO- -T 3 http://exam-stock
+      ```
+
+      Find out why, and fix it. Both containers must stay as they are: do **not** remove or recreate them.
+    setup: |
+      mkdir -p ~/.zero-to-hero/tmp
+      docker rm -f exam-shop exam-stock >/dev/null 2>&1 || true
+      docker rm -f $(docker ps -aq --filter network=exam-front) >/dev/null 2>&1 || true
+      docker rm -f $(docker ps -aq --filter network=exam-back) >/dev/null 2>&1 || true
+      docker network rm exam-front exam-back >/dev/null 2>&1 || true
+      docker network create exam-front >/dev/null
+      docker network create exam-back >/dev/null
+      docker run -d --name exam-shop --network exam-front nginx:1.27-alpine >/dev/null
+      docker run -d --name exam-stock --network exam-back traefik/whoami >/dev/null
+      docker inspect -f '{{.Id}}' exam-shop > ~/.zero-to-hero/tmp/exam-shop.id
+      docker inspect -f '{{.Id}}' exam-stock > ~/.zero-to-hero/tmp/exam-stock.id
+    check: |
+      [ "$(docker inspect -f '{{.Id}}' exam-shop 2>/dev/null)" = "$(cat ~/.zero-to-hero/tmp/exam-shop.id)" ]
+      [ "$(docker inspect -f '{{.Id}}' exam-stock 2>/dev/null)" = "$(cat ~/.zero-to-hero/tmp/exam-stock.id)" ]
+      docker exec exam-shop wget -qO- -T 3 http://exam-stock | grep -q "Hostname: $(docker inspect -f '{{.Config.Hostname}}' exam-stock)"
+    wait: 5
+    solution: |
+      docker network connect exam-back exam-shop
+    hint: "Read the error message: is the name unknown, or is the connection refused? Then compare the networks of the two containers with `docker inspect -f '{{json .NetworkSettings.Networks}}' NAME`."
+    explain: >-
+      `bad address 'exam-stock'` means the name is unknown: the two containers share no network
+      (`exam-shop` is on `exam-front`, `exam-stock` on `exam-back`). `docker network connect` plugs a running
+      container into one more network, so either container can join the other's network without being recreated.
+
+  # ---------------------------------------------------------------- expert
+  - id: diagnose-refused
+    difficulty: 5
+    type: choice
+    prompt: |
+      The container `api` was started with `-p 8080:3000`. From another container on the same network you run:
+
+      ```bash
+      $ docker exec web ping -c 1 api
+      64 bytes from 172.19.0.2: seq=0 ttl=64 time=0.089 ms
+
+      $ docker exec web wget -qO- -T 3 http://api:8080
+      wget: can't connect to remote host (172.19.0.2): Connection refused
+      ```
+
+      What is wrong?
+    options:
+      - text: Nothing listens on port 8080 inside `api`; between containers the container port is used, so the URL must be `http://api:3000`
+        correct: true
+      - text: "`web` and `api` are not on the same network"
+      - text: The DNS server returned the address of the wrong container
+      - text: Port 8080 was published on `127.0.0.1` only and must be published on all addresses
+    explain: >-
+      The ping proves that the name is found and the container is reached, so network and DNS are fine.
+      `Connection refused` means: reached, but nothing listens on that port. Port 8080 exists only on the host;
+      the program inside `api` listens on 3000. How a port is published never matters between containers.
+
+  - id: scenario-who-reaches-what
+    difficulty: 5
+    type: multi
+    prompt: |
+      ```bash
+      docker network create shop
+      docker run -d --name db --network shop redis:7-alpine
+      docker run -d --name web --network shop -p 127.0.0.1:8080:80 nginx
+      docker run -d --name other nginx
+      ```
+
+      Which statements are true afterwards? Select **all** that apply.
+    options:
+      - text: "`web` can connect to `db` on port 6379"
+        correct: true
+      - text: A program on the Docker host can load `http://localhost:8080`
+        correct: true
+      - text: A browser on another computer can load port 8080 of the Docker host
+      - text: "`other` can reach the database by the name `db`"
+      - text: A program on the Docker host reaches Redis at `localhost:6379`
+    explain: >-
+      `web` and `db` share the network `shop`, so they talk directly on the container port. Port 8080 is published
+      on `127.0.0.1` only: the host itself can use it, other computers cannot. `other` is on the default bridge,
+      which shares nothing with `shop`. And Redis has no published port, so nothing listens on the host's port 6379.
+
+  - id: task-two-tier
+    difficulty: 5
+    type: task
+    prompt: |
+      Build a small two-tier setup by hand:
+
+      - a network named `exam-app`
+      - a container named `exam-store` from the image `redis:7-alpine`, on the network `exam-app`.
+        On that network it must **also** answer to the name `cache`. None of its ports may be published.
+      - a container named `exam-front` from the image `traefik/whoami`, on the network `exam-app`,
+        with its port 80 published on port **3162** of the lab machine.
+    setup: |
+      docker rm -f exam-store exam-front >/dev/null 2>&1 || true
+      docker rm -f $(docker ps -aq --filter network=exam-app) >/dev/null 2>&1 || true
+      docker network rm exam-app >/dev/null 2>&1 || true
+    check: |
+      [ "$(docker inspect -f '{{.State.Running}}' exam-store 2>/dev/null)" = true ]
+      [ "$(docker inspect -f '{{.State.Running}}' exam-front 2>/dev/null)" = true ]
+      docker inspect -f '{{.Config.Image}}' exam-store | grep -q '^redis'
+      docker inspect -f '{{json .NetworkSettings.Networks}}' exam-front | grep -q '"exam-app"'
+      docker inspect -f '{{json (index .NetworkSettings.Networks "exam-app").Aliases}}' exam-store | grep -q '"cache"'
+      [ -z "$(docker port exam-store 2>/dev/null)" ]
+      [ "$(docker run --rm --network exam-app redis:7-alpine redis-cli -h cache ping)" = PONG ]
+      docker port exam-front 80 | grep -q ':3162$'
+      curl -fsS --max-time 5 http://localhost:3162 | grep -q "Hostname: $(docker inspect -f '{{.Config.Hostname}}' exam-front)"
+    wait: 10
+    solution: |
+      docker network create exam-app
+      docker run -d --name exam-store --network exam-app --network-alias cache redis:7-alpine
+      docker run -d --name exam-front --network exam-app -p 3162:80 traefik/whoami
+    hint: "Three commands. An extra name on a network is an **alias**: there is a `docker run` option for it. Only the container that outsiders must reach gets a `-p`."
+    explain: >-
+      `--network-alias cache` gives `exam-store` a second name on `exam-app`, so other members can call it `cache`.
+      The database gets no `-p`: members of the network reach it directly, and nobody else should.
+      Only the front container publishes a port. This is the same pattern as the visit counter in the last lesson.
+
+  - id: task-broken-counter
+    difficulty: 5
+    type: task
+    prompt: |
+      A small visit counter is broken. Its page is published on port **3163** of the lab machine:
+
+      ```bash
+      curl http://localhost:3163
+      ```
+
+      Instead of `Hello! You are visitor number …`, the page reports an error.
+
+      The page is served by the container `exam-page`. It must keep its counter in the Redis container named `exam-redis`.
+
+      Find out why the page cannot reach its database, and fix it. You may change anything **except** `exam-page`:
+      that container must not be removed or recreated.
+    setup: |
+      mkdir -p ~/.zero-to-hero/tmp/exam-page
+      docker rm -f exam-page exam-redis >/dev/null 2>&1 || true
+      docker rm -f $(docker ps -aq --filter network=exam-site) >/dev/null 2>&1 || true
+      docker network rm exam-site >/dev/null 2>&1 || true
+      cat > ~/.zero-to-hero/tmp/exam-page/app.py <<'EOF'
+      # A tiny web page that counts its visitors in Redis.
+      import os
+      import socket
+      from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+      # The NAME of the Redis container. Docker's DNS turns it into an address.
+      REDIS_HOST = os.environ.get("REDIS_HOST", "db")
+
+
+      def count_visit():
+          """Ask Redis to add 1 to the number stored under "visits"."""
+          with socket.create_connection((REDIS_HOST, 6379), timeout=3) as conn:
+              conn.sendall(b"INCR visits\r\n")
+              reply = conn.recv(64).decode()      # Redis answers ":7"
+          return int(reply[1:])
+
+
+      class Page(BaseHTTPRequestHandler):
+          def do_GET(self):
+              if self.path != "/":
+                  self.send_error(404)
+                  return
+              try:
+                  status, text = 200, f"Hello! You are visitor number {count_visit()}.\n"
+              except (OSError, ValueError) as error:
+                  status, text = 500, f"Cannot reach Redis at '{REDIS_HOST}': {error}\n"
+              self.send_response(status)
+              self.send_header("Content-Type", "text/plain; charset=utf-8")
+              self.end_headers()
+              self.wfile.write(text.encode())
+
+
+      print(f"Listening on port 8000. Redis host: {REDIS_HOST}", flush=True)
+      ThreadingHTTPServer(("", 8000), Page).serve_forever()
+      EOF
+      docker network create exam-site >/dev/null
+      docker run -d --name exam-redis --network exam-site redis:7-alpine >/dev/null
+      docker run -d --name exam-page --network exam-site -e REDIS_HOST=cache -p 3163:8000 -v ~/.zero-to-hero/tmp/exam-page:/app:ro python:3.12-alpine python /app/app.py >/dev/null
+      docker inspect -f '{{.Id}}' exam-page > ~/.zero-to-hero/tmp/exam-page.id
+    check: |
+      [ "$(docker inspect -f '{{.Id}}' exam-page 2>/dev/null)" = "$(cat ~/.zero-to-hero/tmp/exam-page.id)" ]
+      curl -fsS --max-time 10 http://localhost:3163/ | grep -q 'visitor number'
+      [ "$(docker exec exam-redis redis-cli get visits 2>/dev/null)" -ge 1 ]
+    wait: 10
+    solution: |
+      docker network disconnect exam-site exam-redis
+      docker network connect --alias cache exam-site exam-redis
+    hint: >-
+      Read the error on the page: under which **name** does `exam-page` look for its database? Which names does
+      `exam-redis` answer to on the network they share? A container can be given an extra name on a network
+      when it is connected to it.
+    explain: >-
+      The page says `Cannot reach Redis at 'cache'`: `exam-page` was started with `REDIS_HOST=cache`, but on their
+      shared network the database only answers to `exam-redis`. Both containers are on `exam-site`, so the network
+      is fine; only the name is missing. Give the database the alias `cache`: disconnect it and connect it again
+      with `docker network connect --alias cache …`, or recreate `exam-redis` with `--network-alias cache`.

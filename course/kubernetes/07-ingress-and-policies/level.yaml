@@ -1,0 +1,19 @@
+id: k8s-07
+title: Ingress and Network Policies
+tier: Advanced
+summary: Route outside traffic to the right Service, and decide which Pods may talk to which.
+minutes: 90
+objectives:
+  - Explain what an **Ingress** and an **Ingress controller** are, and why one entry point beats a NodePort per app
+  - Route requests to Services by host name and by path, and test the routes with `curl`
+  - Serve a host over HTTPS with a certificate kept in a TLS Secret
+  - Say what the Gateway API is and why it is replacing Ingress
+  - Lock down a namespace with NetworkPolicies (default-deny, then allow by Pod, namespace and port) without breaking DNS
+lessons:
+  - 01-one-front-door
+  - 02-first-ingress
+  - 03-hosts-and-paths
+  - 04-https-with-tls
+  - 05-gateway-api
+  - 06-network-policies
+  - 07-egress-dns-namespaces

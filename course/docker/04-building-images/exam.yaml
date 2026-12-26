@@ -1,0 +1,661 @@
+intro: >-
+  Five of the questions are hands-on: you write or repair a Dockerfile, build it in the terminal,
+  and the lab checks the result. Use the **Files** button (or any editor) to edit files.
+
+questions:
+  # ---------------------------------------------------------------- warm-up
+  - id: what-is-dockerfile
+    difficulty: 1
+    type: choice
+    prompt: What is a **Dockerfile**?
+    options:
+      - text: A text file that lists, line by line, the steps that build an image
+        correct: true
+      - text: An archive that contains all the layers of an image
+      - text: A file that records what a running container prints
+      - text: A list of the containers that should be started together
+    explain: >-
+      A Dockerfile is the written-down way to make an image: `docker build` reads it and carries out its
+      instructions in order. It is plain text, so anyone can read how the image is made and build it again.
+      It does not contain the layers themselves; those are in the image.
+
+  - id: from-meaning
+    difficulty: 1
+    type: choice
+    prompt: |
+      A Dockerfile starts with this line. What does it do?
+
+      ```dockerfile
+      FROM python:3.12-alpine
+      ```
+    options:
+      - text: It names the base image that the new image starts from
+        correct: true
+      - text: It gives the new image the name `python:3.12-alpine`
+      - text: It copies files from a folder named `python` into the image
+      - text: It starts a container from `python:3.12-alpine` when the image is run
+    explain: >-
+      `FROM` chooses the **base image**: everything in it (files and settings) becomes the starting point of
+      your image. The name of the new image is not set in the Dockerfile at all: you choose it with `-t` when
+      you run `docker build`.
+
+  - id: build-fill
+    difficulty: 1
+    type: fill
+    prompt: |
+      Your terminal is **inside** the folder that holds your Dockerfile.
+
+      Type the command that builds an image named `shop` with the tag `1.0` from this folder.
+    accept:
+      - 'docker (image |buildx )?build(?=.* (-t|--tag)[ =]shop:1\.0( |$))(?=.* \.\/?( |$))( ((-t|--tag)[ =]shop:1\.0|\.\/?)){2}'
+    answer: docker build -t shop:1.0 .
+    explain: >-
+      `-t shop:1.0` names the image, and the dot at the end means "build from the folder I am in".
+      The dot is easy to forget, and without it the command fails.
+
+  - id: copy-meaning
+    difficulty: 1
+    type: choice
+    prompt: |
+      What does this instruction do during a build?
+
+      ```dockerfile
+      COPY index.html /usr/share/nginx/html/index.html
+      ```
+    options:
+      - text: It copies `index.html` from the build context into the image
+        correct: true
+      - text: It copies `index.html` out of the image into your project folder
+      - text: It copies `index.html` into every container that is running
+      - text: It downloads `index.html` from Docker Hub
+    explain: >-
+      `COPY <source> <destination>` takes a file or folder from the **build context** (the folder you gave
+      to `docker build`) and puts it into the image at the destination path. Containers that are already
+      running are not touched: an image is only used when a container is created.
+
+  - id: which-starts-program
+    difficulty: 1
+    type: choice
+    prompt: Which instruction sets the program that runs **when a container starts** from the image?
+    options:
+      - text: "`CMD`"
+        correct: true
+      - text: "`RUN`"
+      - text: "`FROM`"
+      - text: "`EXPOSE`"
+    explain: >-
+      `CMD` stores the default program in the image; it runs each time a container starts.
+      `RUN` is the tempting wrong answer: it runs a command **during the build**, once, and saves the result.
+
+  # ---------------------------------------------------------------- core
+  - id: commit-problems
+    difficulty: 2
+    type: multi
+    prompt: |
+      A colleague changed files inside a running container and saved it with `docker commit` as `web:final`.
+
+      Which of these are real problems with an image made that way? Select **all** that apply.
+    options:
+      - text: Nothing in the image records which changes were made, so nobody can review them
+        correct: true
+      - text: To make the image again, for example on a newer base image, every step must be repeated by hand
+        correct: true
+      - text: Containers cannot be started from an image that was made with `docker commit`
+      - text: An image made with `docker commit` cannot be pushed to a registry
+    explain: >-
+      A committed image works like any other: you can run it and push it. The problem is that it is a closed
+      box. `docker history` shows no trace of what was changed, and nothing can rebuild it. A Dockerfile
+      solves both: it is readable, and `docker build` repeats it at any time.
+
+  - id: run-vs-cmd
+    difficulty: 2
+    type: choice
+    prompt: What is the difference between `RUN` and `CMD` in a Dockerfile?
+    options:
+      - text: "`RUN` executes a command while the image is built; `CMD` sets the command for when a container starts"
+        correct: true
+      - text: "`CMD` executes a command while the image is built; `RUN` sets the command for when a container starts"
+      - text: Both execute when a container starts, `RUN` first and `CMD` second
+      - text: "`RUN` is for installing software only; `CMD` can run any command, also during the build"
+    explain: >-
+      `RUN` belongs to **build time**: it executes once, and the files it produces are stored in the image
+      (for example installed libraries). `CMD` belongs to **run time**: it is only written into the image as a
+      setting and executes every time a container starts.
+
+  - id: expose-publish
+    difficulty: 2
+    type: choice
+    prompt: |
+      The Dockerfile of `myapp` contains `EXPOSE 8000`. You start a container like this:
+
+      ```bash
+      docker run -d --name api myapp
+      ```
+
+      Then `curl http://localhost:8000` in the lab terminal fails. Why?
+    options:
+      - text: "`EXPOSE` only documents the port; to reach it from outside you must publish it with `-p`"
+        correct: true
+      - text: "`EXPOSE` needs a few minutes before the port is opened"
+      - text: "`EXPOSE` opens the port for other containers only, never for the host"
+      - text: The container must be started with `--expose 8000` as well
+    explain: >-
+      `EXPOSE` is a note in the image saying "the program inside listens on this port". It publishes nothing.
+      As with any container, `-p 8000:8000` (or another host port) is what makes the port reachable from
+      outside.
+
+  - id: settings-only
+    difficulty: 2
+    type: multi
+    prompt: |
+      In `docker history`, some instructions show a size of `0B`: they add **no files**, they only write a
+      setting into the image.
+
+      Which of these instructions are of that kind? Select **all** that apply.
+    options:
+      - text: "`ENV GREETING=Hello`"
+        correct: true
+      - text: "`EXPOSE 8000`"
+        correct: true
+      - text: '`CMD ["python", "app.py"]`'
+        correct: true
+      - text: "`RUN pip install -r requirements.txt`"
+      - text: "`COPY . .`"
+    explain: >-
+      `ENV`, `EXPOSE` and `CMD` change the image's settings: a default variable, a documented port, the
+      default program. `RUN` and `COPY` change the image's **files**: `RUN` saves whatever its command
+      produced, and `COPY` adds files from the build context.
+
+  - id: task-build-given
+    difficulty: 2
+    type: task
+    prompt: |
+      The folder `~/exam-site` contains a web page and a finished `Dockerfile`.
+
+      Build an image from that folder. The image must be named `exam-site` and have the tag `1.0`.
+    setup: |
+      mkdir -p ~/.zero-to-hero/tmp
+      docker rmi -f exam-site:1.0 >/dev/null 2>&1 || true
+      rm -rf ~/exam-site
+      mkdir -p ~/exam-site
+      word="zth$(head -c 4 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+      echo "$word" > ~/.zero-to-hero/tmp/exam-site.word
+      echo "<h1>Exam site $word</h1>" > ~/exam-site/index.html
+      printf 'FROM nginx:1.27-alpine\nCOPY index.html /usr/share/nginx/html/index.html\n' > ~/exam-site/Dockerfile
+    check: |
+      docker image inspect exam-site:1.0 >/dev/null 2>&1
+      docker run --rm exam-site:1.0 cat /usr/share/nginx/html/index.html | grep -q "$(cat ~/.zero-to-hero/tmp/exam-site.word)"
+    solution: |
+      docker build -t exam-site:1.0 ~/exam-site
+    hint: "`docker build` needs two things: a name for the image, and the folder to build from."
+    explain: >-
+      `docker build -t exam-site:1.0 ~/exam-site` reads the Dockerfile in the folder and names the result.
+      From inside the folder, `docker build -t exam-site:1.0 .` does the same.
+
+  # ---------------------------------------------------------------- applied
+  - id: cache-predict
+    difficulty: 3
+    type: choice
+    prompt: |
+      You built an image from this Dockerfile. Then you changed one line in `app.py` and built again.
+
+      ```dockerfile
+      FROM python:3.12-alpine
+      WORKDIR /app
+      COPY . .
+      RUN pip install -r requirements.txt
+      CMD ["python", "app.py"]
+      ```
+
+      Which steps are carried out again in the second build, instead of being `CACHED`?
+    options:
+      - text: "`COPY . .` and `RUN pip install -r requirements.txt`"
+        correct: true
+      - text: "Only `COPY . .`"
+      - text: "Every step, including `FROM` and `WORKDIR`"
+      - text: "None: `requirements.txt` did not change, so everything is `CACHED`"
+    explain: >-
+      `COPY . .` copies different content than last time, so it runs again. From the first step that is not
+      cached, **every later step** runs again too, so `pip install` repeats although `requirements.txt` is
+      unchanged. The steps before the change (`FROM`, `WORKDIR`) stay cached. Copying `requirements.txt`
+      alone, installing, and copying the code afterwards avoids the repeated install.
+
+  - id: task-write-dockerfile
+    difficulty: 3
+    type: task
+    prompt: |
+      The folder `~/exam-page` contains one file, `index.html`. There is no Dockerfile yet.
+
+      1. Write `~/exam-page/Dockerfile`: the base image is `nginx:1.27-alpine`, and `index.html` is copied
+         to `/usr/share/nginx/html/index.html`.
+      2. Build it as the image `exam-page:1.0`.
+      3. Start a container named `exam-page` from that image, with port `8097` of the lab published to
+         port `80` of the container.
+    setup: |
+      mkdir -p ~/.zero-to-hero/tmp
+      docker rm -f exam-page >/dev/null 2>&1 || true
+      docker rmi -f exam-page:1.0 >/dev/null 2>&1 || true
+      rm -rf ~/exam-page
+      mkdir -p ~/exam-page
+      word="zth$(head -c 4 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+      echo "$word" > ~/.zero-to-hero/tmp/exam-page.word
+      echo "<h1>Exam page $word</h1>" > ~/exam-page/index.html
+    check: |
+      [ -f ~/exam-page/Dockerfile ]
+      docker history --no-trunc --format '{{.CreatedBy}}' exam-page:1.0 | grep -q '^COPY'
+      [ "$(docker inspect -f '{{.State.Running}}' exam-page 2>/dev/null)" = true ]
+      [ "$(docker inspect -f '{{.Config.Image}}' exam-page)" = exam-page:1.0 ]
+      [ "$(docker inspect -f '{{(index (index .NetworkSettings.Ports "80/tcp") 0).HostPort}}' exam-page)" = 8097 ]
+      curl -fsS --max-time 5 --retry 5 --retry-all-errors --retry-delay 1 http://localhost:8097 | grep -q "$(cat ~/.zero-to-hero/tmp/exam-page.word)"
+    solution: |
+      printf 'FROM nginx:1.27-alpine\nCOPY index.html /usr/share/nginx/html/index.html\n' > ~/exam-page/Dockerfile
+      docker build -t exam-page:1.0 ~/exam-page
+      docker run -d --name exam-page -p 8097:80 exam-page:1.0
+    hint: "Two instructions are enough: one that names the base image, one that copies the page. Then build with `-t`, and run with `--name` and `-p`."
+    explain: >-
+      The Dockerfile needs `FROM nginx:1.27-alpine` and `COPY index.html /usr/share/nginx/html/index.html`.
+      `docker build -t exam-page:1.0 ~/exam-page` builds it, and
+      `docker run -d --name exam-page -p 8097:80 exam-page:1.0` runs it. You did not need a `CMD`:
+      the instruction to start nginx comes with the base image.
+
+  - id: override-cmd
+    difficulty: 3
+    type: choice
+    prompt: |
+      An image `hi` is built from this Dockerfile:
+
+      ```dockerfile
+      FROM alpine:3.20
+      CMD ["echo", "Hello"]
+      ```
+
+      What does this command print?
+
+      ```bash
+      docker run --rm hi date
+      ```
+    options:
+      - text: Only the current date and time
+        correct: true
+      - text: "`Hello`, then the current date and time"
+      - text: "`Hello date`"
+      - text: Only `Hello`
+    explain: >-
+      Words after the image name **replace** the whole `CMD`. The container runs `date` and nothing else.
+      `Hello date` would be the result if `echo` were an `ENTRYPOINT`: then the words after the image name
+      would be added as arguments.
+
+  - id: build-arg-fill
+    difficulty: 3
+    type: fill
+    prompt: |
+      Your terminal is inside a project folder. Its Dockerfile contains the line `ARG VERSION`.
+
+      Type the command that builds the image `api:2.0` from this folder and sets `VERSION` to `2.0`.
+    accept:
+      - 'docker (image |buildx )?build(?=.* --build-arg[ =]VERSION=2\.0( |$))(?=.* (-t|--tag)[ =]api:2\.0( |$))(?=.* \.\/?( |$))( (--build-arg[ =]VERSION=2\.0|(-t|--tag)[ =]api:2\.0|\.\/?)){3}'
+    answer: docker build --build-arg VERSION=2.0 -t api:2.0 .
+    explain: >-
+      `--build-arg NAME=value` gives a value to an `ARG` for this one build. The tag is a separate thing:
+      `-t api:2.0` names the image, and nothing connects it to the build argument unless you type both.
+
+  - id: dockerignore-effect
+    difficulty: 3
+    type: choice
+    prompt: |
+      A project folder contains `app.py`, `debug.log` and `secrets/db.key`. Its `.dockerignore` is:
+
+      ```text
+      *.log
+      secrets
+      ```
+
+      The Dockerfile contains `COPY . /app/`. What ends up in `/app` in the image?
+    options:
+      - text: "Only `app.py` (plus the Dockerfile and `.dockerignore` themselves)"
+        correct: true
+      - text: "Everything: `.dockerignore` only hides files from `docker history`"
+      - text: "`app.py` and an empty `secrets` folder"
+      - text: "Nothing: the build fails because some files are ignored"
+    explain: >-
+      Files that match a line in `.dockerignore` are left out of the build context: they are not sent to the
+      builder, so `COPY . /app/` never sees them. The build does not fail, and no empty folder is created.
+      Note that the Dockerfile and `.dockerignore` are ordinary files of the folder: list them too if you do
+      not want them in the image.
+
+  # ---------------------------------------------------------------- advanced
+  - id: task-fix-crash
+    difficulty: 4
+    type: task
+    prompt: |
+      The image `exam-api:1.0` was built from the folder `~/exam-api`. A container named `exam-api` was
+      started from it, but it **stops right after starting**.
+
+      Find out why, and fix the cause in the folder. Then:
+
+      - build the repaired image as `exam-api:1.1`
+      - replace the container: it is named `exam-api`, runs `exam-api:1.1` **with its default command**,
+        and has port `8098` of the lab published to port `8000` of the container
+
+      When everything is right, `curl http://localhost:8098` answers `exam-api is alive`.
+    setup: |
+      mkdir -p ~/.zero-to-hero/tmp
+      docker rm -f exam-api >/dev/null 2>&1 || true
+      docker rmi -f exam-api:1.0 exam-api:1.1 >/dev/null 2>&1 || true
+      rm -rf ~/exam-api
+      mkdir -p ~/exam-api
+      cat > ~/exam-api/server.py <<'EOF'
+      from http.server import BaseHTTPRequestHandler, HTTPServer
+
+
+      class Handler(BaseHTTPRequestHandler):
+          def do_GET(self):
+              body = b"exam-api is alive\n"
+              self.send_response(200)
+              self.send_header("Content-Type", "text/plain")
+              self.send_header("Content-Length", str(len(body)))
+              self.end_headers()
+              self.wfile.write(body)
+
+
+      HTTPServer(("0.0.0.0", 8000), Handler).serve_forever()
+      EOF
+      cat > ~/exam-api/Dockerfile <<'EOF'
+      FROM python:3.12-alpine
+      WORKDIR /app
+      COPY server.py .
+      EXPOSE 8000
+      CMD ["python", "sever.py"]
+      EOF
+      docker build -q -t exam-api:1.0 ~/exam-api >/dev/null 2>&1
+      docker run -d --name exam-api -p 8098:8000 exam-api:1.0 >/dev/null 2>&1
+    check: |
+      [ "$(docker inspect -f '{{.State.Running}}' exam-api 2>/dev/null)" = true ]
+      [ "$(docker inspect -f '{{.Config.Image}}' exam-api)" = exam-api:1.1 ]
+      [ "$(docker inspect -f '{{json .Config.Cmd}}' exam-api)" = "$(docker image inspect -f '{{json .Config.Cmd}}' exam-api:1.1)" ]
+      curl -fsS --max-time 5 --retry 5 --retry-all-errors --retry-delay 1 http://localhost:8098 | grep -q 'exam-api is alive'
+    wait: 10
+    solution: |
+      sed -i 's/sever\.py/server.py/' ~/exam-api/Dockerfile
+      docker build -t exam-api:1.1 ~/exam-api
+      docker rm -f exam-api
+      docker run -d --name exam-api -p 8098:8000 exam-api:1.1
+    hint: >-
+      A stopped container still has its logs. Which file did Python try to open? Compare that name with the
+      files in `~/exam-api` and with the last line of the Dockerfile.
+    explain: >-
+      `docker logs exam-api` shows `python: can't open file '/app/sever.py'`: the `CMD` line of the Dockerfile
+      has a typing mistake, while the file is called `server.py`. The build could not notice it, because
+      `CMD` is not run during the build: it is only stored. Correct the line, build `exam-api:1.1`,
+      remove the old container and run a new one with `-p 8098:8000`.
+
+  - id: entrypoint-cmd-predict
+    difficulty: 4
+    type: choice
+    prompt: |
+      An image `pinger` is built from this Dockerfile:
+
+      ```dockerfile
+      FROM alpine:3.20
+      ENTRYPOINT ["ping", "-c", "1"]
+      CMD ["localhost"]
+      ```
+
+      Which command line runs inside the container started by `docker run --rm pinger example.com`?
+    options:
+      - text: "`ping -c 1 example.com`"
+        correct: true
+      - text: "`ping -c 1 localhost example.com`"
+      - text: "`example.com`"
+      - text: "`ping -c 1 localhost`"
+    explain: >-
+      The container's command line is `ENTRYPOINT` followed by `CMD`. Words after the image name replace
+      `CMD` only, so `localhost` is swapped for `example.com` and the `ENTRYPOINT` stays. Without an
+      `ENTRYPOINT`, the same words would replace the entire command and Docker would try to run a program
+      named `example.com`.
+
+  - id: shell-vs-exec
+    difficulty: 4
+    type: multi
+    prompt: |
+      Compare the two ways of writing the same instruction:
+
+      ```dockerfile
+      CMD echo "Hello, $NAME"
+      ```
+
+      ```dockerfile
+      CMD ["echo", "Hello, $NAME"]
+      ```
+
+      Which statements are true? Select **all** that apply.
+    options:
+      - text: The first (shell form) is started through `/bin/sh -c`, and that shell replaces `$NAME` with the variable's value
+        correct: true
+      - text: The second (exec form) prints the characters `$NAME` unchanged, because no shell is involved
+        correct: true
+      - text: The first form is only carried out during the build, the second when a container starts
+      - text: A command written in the second form cannot be replaced at `docker run`
+    explain: >-
+      Shell form is stored as `["/bin/sh", "-c", "echo \"Hello, $NAME\""]`: a shell starts, replaces `$NAME`
+      and runs `echo`. Exec form starts `echo` directly with exactly the listed words, so nothing replaces
+      `$NAME`. Both are `CMD`: both run when a container starts, and both can be replaced by words after
+      the image name.
+
+  - id: arg-vs-env
+    difficulty: 4
+    type: choice
+    prompt: |
+      An image `demo` is built with `docker build -t demo .` from this Dockerfile:
+
+      ```dockerfile
+      FROM alpine:3.20
+      ARG VERSION=1.0
+      RUN echo "$VERSION" > /version.txt
+      ```
+
+      Then you run `docker run --rm demo env`. What do you find about `VERSION`?
+    options:
+      - text: There is no `VERSION` variable in the container, although `/version.txt` contains `1.0`
+        correct: true
+      - text: "The output contains `VERSION=1.0`"
+      - text: "The output contains `VERSION=` with an empty value"
+      - text: The container fails to start, because `VERSION` was not given with `--build-arg`
+    explain: >-
+      An `ARG` exists only **while the image is being built**. `RUN` could use it, so the file contains `1.0`
+      (the default, since no `--build-arg` was given). But it is not stored as an environment variable, so
+      containers do not have it. To pass a build value on to containers, copy it into an `ENV`:
+      `ENV APP_VERSION=$VERSION`.
+
+  - id: stale-cache
+    difficulty: 4
+    type: choice
+    prompt: |
+      A Dockerfile contains these lines, and `requirements.txt` holds the single line `bottle`
+      (no version number).
+
+      ```dockerfile
+      COPY requirements.txt .
+      RUN pip install -r requirements.txt
+      ```
+
+      You built the image last month. Yesterday a new version of `bottle` was published. Today you run the
+      same `docker build` again, with no file changed. Which `bottle` is in the new image?
+    options:
+      - text: The old version, because the `RUN` step is `CACHED`; `--no-cache` would force a fresh install
+        correct: true
+      - text: The new version, because `RUN` steps are always carried out again
+      - text: The new version, because the builder checks the Internet for updates before reusing a step
+      - text: None, because a cached step leaves the library out of the image
+    explain: >-
+      The builder reuses a `RUN` step when the command text and everything before it are unchanged. It
+      cannot know that the command would download something newer today. So the month-old layer is reused,
+      with the old library inside. `docker build --no-cache` ignores the cache. Better still, write exact
+      versions in the dependency file (`bottle==0.13.4`): then a change of version is a change of the
+      file, and the cache notices it.
+
+  # ---------------------------------------------------------------- expert
+  - id: copy-outside-context
+    difficulty: 5
+    type: choice
+    prompt: |
+      Your folders look like this:
+
+      ```text
+      ~/work/shared/logo.png
+      ~/work/shop/Dockerfile
+      ~/work/shop/index.html
+      ```
+
+      The Dockerfile contains `COPY ../shared/logo.png /usr/share/nginx/html/`. You run
+      `docker build -t shop:1.0 ~/work/shop` and the build fails: the file is "not found".
+      What is the reason?
+    options:
+      - text: The build can only use files inside the build context, and `~/work/shared` is outside `~/work/shop`
+        correct: true
+      - text: "`COPY` can copy text files only; a picture such as `logo.png` cannot be put into an image this way"
+      - text: The destination folder `/usr/share/nginx/html/` does not exist in the nginx image
+      - text: "`COPY` paths must be absolute paths on your machine, such as `/home/learner/work/shared/logo.png`"
+    explain: >-
+      Only the build context, here `~/work/shop`, is available to the build. A `COPY` source is always a
+      path **inside** that folder; `..` cannot climb out of it. To use the logo, build from the parent
+      folder (`docker build -t shop:1.0 -f ~/work/shop/Dockerfile ~/work`, with `COPY` paths adjusted),
+      or copy the logo into the project folder.
+
+  - id: shell-entrypoint
+    difficulty: 5
+    type: choice
+    prompt: |
+      An image `hey` is built from this Dockerfile. Note that `ENTRYPOINT` is written **without** brackets.
+
+      ```dockerfile
+      FROM alpine:3.20
+      ENTRYPOINT echo "Hello,"
+      CMD ["world"]
+      ```
+
+      What does `docker run --rm hey Docker` print?
+    options:
+      - text: "`Hello,`"
+        correct: true
+      - text: "`Hello, Docker`"
+      - text: "`Hello, world`"
+      - text: "`Hello, world Docker`"
+    explain: >-
+      An `ENTRYPOINT` in shell form is stored as `/bin/sh -c 'echo "Hello,"'`. `CMD` and the words after the
+      image name are still handed over, but they arrive as extra arguments of the shell, which ignores them.
+      So neither `world` nor `Docker` is printed. This is the main reason to write `ENTRYPOINT` in exec form,
+      `["echo", "Hello,"]`: then the result is `Hello, Docker`.
+
+  - id: task-entrypoint-arg
+    difficulty: 5
+    type: task
+    prompt: |
+      The folder `~/exam-tool` contains a small script, `tool.sh`. Turn it into an image that behaves like
+      a command.
+
+      Write `~/exam-tool/Dockerfile` so that:
+
+      - the base image is `alpine:3.20`
+      - `tool.sh` is copied to `/usr/local/bin/tool.sh`
+      - there is a **build argument** named `VERSION`, and its value is stored in the image as the
+        environment variable `TOOL_VERSION`
+      - a container always runs `/usr/local/bin/tool.sh`, by default with the single argument `hello`;
+        words typed after the image name replace that argument only
+
+      Build it with `VERSION` set to `2.5`, as the image `exam-tool:2.5`. The result must behave like this:
+
+      ```text
+      $ docker run --rm exam-tool:2.5
+      tool 2.5 says: hello
+      $ docker run --rm exam-tool:2.5 goodbye
+      tool 2.5 says: goodbye
+      ```
+    setup: |
+      docker rmi -f exam-tool:2.5 >/dev/null 2>&1 || true
+      rm -rf ~/exam-tool
+      mkdir -p ~/exam-tool
+      printf '#!/bin/sh\necho "tool ${TOOL_VERSION:-unknown} says: ${1:-nothing}"\n' > ~/exam-tool/tool.sh
+      chmod +x ~/exam-tool/tool.sh
+    check: |
+      grep -Eiq '^[[:space:]]*ARG[[:space:]]+VERSION' ~/exam-tool/Dockerfile
+      docker image inspect -f '{{json .Config.Env}}' exam-tool:2.5 | grep -q '"TOOL_VERSION=2.5"'
+      docker image inspect -f '{{json .Config.Entrypoint}}' exam-tool:2.5 | grep -q 'tool\.sh'
+      [ "$(docker run --rm exam-tool:2.5)" = "tool 2.5 says: hello" ]
+      [ "$(docker run --rm exam-tool:2.5 goodbye)" = "tool 2.5 says: goodbye" ]
+    solution: |
+      cat > ~/exam-tool/Dockerfile <<'EOF'
+      FROM alpine:3.20
+      ARG VERSION=dev
+      ENV TOOL_VERSION=$VERSION
+      COPY tool.sh /usr/local/bin/tool.sh
+      ENTRYPOINT ["/usr/local/bin/tool.sh"]
+      CMD ["hello"]
+      EOF
+      docker build --build-arg VERSION=2.5 -t exam-tool:2.5 ~/exam-tool
+    hint: >-
+      You need five instructions after `FROM`: one declares the build argument, one copies its value into an
+      environment variable, one copies the script, one fixes the program, one gives the default argument.
+      Write the last two in exec form (with brackets).
+    explain: >-
+      `ARG VERSION` receives the value from `--build-arg VERSION=2.5`, and `ENV TOOL_VERSION=$VERSION` stores
+      it in the image, because an `ARG` alone disappears after the build. `ENTRYPOINT ["/usr/local/bin/tool.sh"]`
+      is the fixed part of the command and `CMD ["hello"]` the default argument, which words after the image
+      name replace. Both must be in exec form: a shell-form `ENTRYPOINT` would ignore the argument.
+
+  - id: task-missing-file
+    difficulty: 5
+    type: task
+    prompt: |
+      A small web shop lives in the folder `~/exam-shop`. The image `exam-shop:1.0` was built from it and
+      runs as the container `exam-shop`, published on port `8099`.
+
+      The home page works. The price list does not: `curl http://localhost:8099/prices.txt` answers
+      **404 Not Found**, although `prices.txt` is in the folder.
+
+      Find out why, and repair it:
+
+      - build the repaired image as `exam-shop:1.1`
+      - replace the container: it is named `exam-shop`, runs `exam-shop:1.1`, and has port `8099` of the
+        lab published to port `80` of the container
+
+      Rules: do **not** change the `Dockerfile`. The private file `notes.txt` must stay in the folder, and
+      it must **not** be in the new image.
+    setup: |
+      mkdir -p ~/.zero-to-hero/tmp
+      docker rm -f exam-shop >/dev/null 2>&1 || true
+      docker rmi -f exam-shop:1.0 exam-shop:1.1 >/dev/null 2>&1 || true
+      rm -rf ~/exam-shop
+      mkdir -p ~/exam-shop
+      echo '<h1>The exam shop</h1>' > ~/exam-shop/index.html
+      printf 'green tea 3.50\nblack tea 2.90\n' > ~/exam-shop/prices.txt
+      echo 'private: call the supplier about the late delivery' > ~/exam-shop/notes.txt
+      printf 'FROM nginx:1.27-alpine\nCOPY . /usr/share/nginx/html/\n' > ~/exam-shop/Dockerfile
+      printf '# files that must not end up in the image\nDockerfile\n.dockerignore\n*.txt\n' > ~/exam-shop/.dockerignore
+      sha256sum < ~/exam-shop/Dockerfile > ~/.zero-to-hero/tmp/exam-shop.sum
+      docker build -q -t exam-shop:1.0 ~/exam-shop >/dev/null 2>&1
+      docker run -d --name exam-shop -p 8099:80 exam-shop:1.0 >/dev/null 2>&1
+    check: |
+      [ "$(sha256sum < ~/exam-shop/Dockerfile)" = "$(cat ~/.zero-to-hero/tmp/exam-shop.sum)" ]
+      [ -f ~/exam-shop/notes.txt ]
+      docker image inspect exam-shop:1.1 >/dev/null 2>&1
+      docker run --rm exam-shop:1.1 cat /usr/share/nginx/html/prices.txt | grep -q 'green tea'
+      ! docker run --rm exam-shop:1.1 test -e /usr/share/nginx/html/notes.txt
+      [ "$(docker inspect -f '{{.State.Running}} {{.Config.Image}}' exam-shop 2>/dev/null)" = "true exam-shop:1.1" ]
+      [ "$(docker inspect -f '{{(index (index .NetworkSettings.Ports "80/tcp") 0).HostPort}}' exam-shop)" = 8099 ]
+      curl -fsS --max-time 5 --retry 5 --retry-all-errors --retry-delay 1 http://localhost:8099/prices.txt | grep -q 'green tea'
+    solution: |
+      sed -i 's/^\*\.txt$/notes.txt/' ~/exam-shop/.dockerignore
+      docker build -t exam-shop:1.1 ~/exam-shop
+      docker rm -f exam-shop
+      docker run -d --name exam-shop -p 8099:80 exam-shop:1.1
+    hint: >-
+      First check whether the file is in the image at all: list `/usr/share/nginx/html` in a throw-away
+      container. If it is missing, something kept it out of the build. Not every file in a folder is
+      visible with a plain `ls`.
+    explain: >-
+      `docker run --rm exam-shop:1.0 ls /usr/share/nginx/html` shows that `prices.txt` never reached the
+      image. `ls -a ~/exam-shop` reveals a hidden `.dockerignore` with the line `*.txt`: it keeps **every**
+      text file out of the build context, the price list included, and `COPY .` cannot copy what it cannot
+      see. Replace `*.txt` with `notes.txt` (or add the exception `!prices.txt` after it), build
+      `exam-shop:1.1` and replace the container.

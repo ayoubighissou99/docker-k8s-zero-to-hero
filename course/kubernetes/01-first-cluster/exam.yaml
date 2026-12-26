@@ -1,0 +1,499 @@
+intro: >-
+  Five of the questions are hands-on: you solve them in the terminal and the lab checks the result.
+  Make sure the top bar says **Cluster running** before you start.
+
+questions:
+  # ---------------------------------------------------------------- warm-up
+  - id: what-is-kubernetes
+    difficulty: 1
+    type: choice
+    prompt: What does Kubernetes do?
+    options:
+      - text: It runs containers on a group of machines and keeps them running
+        correct: true
+      - text: It builds container images from the instructions in a Dockerfile
+      - text: It replaces containers with small and fast virtual machines
+      - text: It stores images and shares them, as Docker Hub does
+    explain: >-
+      Kubernetes is a container **orchestrator**: it places containers on the machines of a cluster, restarts what
+      crashes and replaces what disappears. It still needs images, which are built with `docker build` and stored
+      in a registry.
+
+  - id: what-is-a-pod
+    difficulty: 1
+    type: choice
+    prompt: What is a **Pod**?
+    options:
+      - text: A wrapper around one or more containers, and the smallest thing Kubernetes runs
+        correct: true
+      - text: A machine that belongs to the cluster and runs containers
+      - text: A named section of the cluster that keeps a group of objects apart
+      - text: A read-only template that containers are started from
+    explain: >-
+      Kubernetes never runs a bare container: it runs Pods, and each Pod wraps one or more containers.
+      The machine is a **node**, the named section is a **namespace**, and the read-only template is an **image**.
+
+  - id: kubectl-role
+    difficulty: 1
+    type: choice
+    prompt: What is `kubectl`?
+    options:
+      - text: The command-line client that sends your requests to the API server
+        correct: true
+      - text: The agent on every node that makes sure the containers of its Pods are running
+      - text: The part of the control plane that chooses a node for each new Pod
+      - text: The database in which the cluster stores its desired and actual state
+    explain: >-
+      `kubectl` is only a client, as `docker` is. The agent on every node is the **kubelet** (the names look alike,
+      so read them twice), the part that chooses nodes is the **scheduler**, and the database is **etcd**.
+
+  - id: get-nodes
+    difficulty: 1
+    type: fill
+    prompt: Type the command that lists the nodes of your cluster.
+    accept:
+      - '(kubectl|k) get (nodes?|no)'
+    answer: kubectl get nodes
+    explain: >-
+      `kubectl get <kind>` prints one line per object. For nodes, the line shows the status (`Ready`), the role and
+      the Kubernetes version. `no` is the short name of `nodes`.
+
+  - id: default-namespace
+    difficulty: 1
+    type: choice
+    prompt: You start working with a new cluster and type `kubectl get pods`, with no other option. Which Pods are listed?
+    options:
+      - text: Only the Pods in the namespace `default`
+        correct: true
+      - text: All the Pods of the cluster
+      - text: Only the Pods in the namespace `kube-system`
+      - text: Only the Pods on the control-plane node
+    explain: >-
+      `kubectl` reads one namespace at a time, and that is `default` unless you say otherwise.
+      `-n <namespace>` chooses another one, and `-A` lists the Pods of all namespaces.
+
+  # ---------------------------------------------------------------- core
+  - id: desired-state
+    difficulty: 2
+    type: choice
+    prompt: What does it mean that Kubernetes works with a **desired state**?
+    options:
+      - text: You describe what should exist, and Kubernetes keeps making reality match it
+        correct: true
+      - text: You send orders one by one, and Kubernetes carries out each of them exactly once
+      - text: Kubernetes decides by itself how many copies of your app are needed
+      - text: Kubernetes saves a copy of the cluster, to restore it after a failure
+    explain: >-
+      You **declare** what you want. Kubernetes then observes the actual state, compares it with the desired state
+      and acts on the difference, in a loop that never stops (**reconciliation**). Orders that run once are the
+      Docker way of working: if the container dies later, nobody starts it again.
+
+  - id: api-server-role
+    difficulty: 2
+    type: choice
+    prompt: Which statement about the **API server** is true?
+    options:
+      - text: Every request passes through it, whether it comes from `kubectl` or from another part of the cluster
+        correct: true
+      - text: It chooses the node on which each new Pod will run, by looking at free CPU and memory
+      - text: It runs on every worker node and starts the containers of the Pods placed there
+      - text: It downloads the images that the Pods need and keeps them for the nodes
+    explain: >-
+      The API server is the front door of the cluster, and the only part that reads and writes etcd.
+      Choosing a node is the scheduler's job. Starting containers (and downloading their images) is done on each
+      node by the kubelet and the container runtime.
+
+  - id: kubelet-role
+    difficulty: 2
+    type: choice
+    prompt: A Pod has been assigned to the node `k3d-lab-agent-1`. Which part makes sure that its container really starts on that node?
+    options:
+      - text: The kubelet of that node, which asks the container runtime to start it
+        correct: true
+      - text: The scheduler, which starts the container right after it has chosen the node
+      - text: The API server, which connects to the node and runs the container there
+      - text: "`kubectl`, which stays connected to the node until the container is running"
+    explain: >-
+      Every node runs a **kubelet**. It watches the API server for Pods assigned to its node and has the container
+      runtime start their containers. The scheduler only *chooses* the node, and `kubectl` had already returned
+      when it printed `pod/… created`.
+
+  - id: control-plane-parts
+    difficulty: 2
+    type: multi
+    prompt: Which of these are parts of the **control plane**? Select **all** that apply.
+    options:
+      - text: The API server
+        correct: true
+      - text: etcd
+        correct: true
+      - text: The scheduler
+        correct: true
+      - text: The kubelet
+      - text: The container runtime
+    explain: >-
+      The control plane is the brain: API server, etcd, scheduler and controller manager. The kubelet and the
+      container runtime (and kube-proxy) run on **every node**, because they do the work there.
+
+  - id: task-run-pod
+    difficulty: 2
+    type: task
+    prompt: |
+      Create a Pod that fulfils all of this:
+
+      - its name is `exam-web`
+      - it is in the namespace `default`
+      - its container uses the image `nginx:1.27-alpine`
+      - it reaches the status `Running`
+    setup: |
+      kubectl delete pod exam-web --ignore-not-found --now >/dev/null 2>&1 || true
+    check: |
+      [ "$(kubectl get pod exam-web -o jsonpath='{.status.phase}' 2>/dev/null)" = Running ]
+      kubectl get pod exam-web -o jsonpath='{.spec.containers[0].image}' | grep -Eq '(^|/)nginx(:|@|$)'
+    wait: 60
+    solution: |
+      kubectl run exam-web --image=nginx:1.27-alpine
+    hint: "One command creates a Pod from an image. `kubectl get pods` shows whether it is `Running` yet."
+    explain: >-
+      `kubectl run <name> --image=<image>` declares a Pod with one container. Without `-n`, it goes into `default`.
+      The scheduler then picks a node, and that node's kubelet downloads the image and starts the container.
+
+  # ---------------------------------------------------------------- applied
+  - id: run-returns
+    difficulty: 3
+    type: choice
+    prompt: |
+      You type:
+
+      ```bash
+      kubectl run api --image=redis:7-alpine
+      ```
+
+      The command prints `pod/api created` and returns after a fraction of a second. What do you know **for certain** at that moment?
+    options:
+      - text: The API server has stored the Pod, but the container may not be running yet
+        correct: true
+      - text: The container is already running on one of the worker nodes of the cluster
+      - text: The image has been downloaded to every node of the cluster
+      - text: The Pod will run on the machine where `kubectl` was typed
+    explain: >-
+      "Created" means "stored": the desired state now contains a Pod named `api`. The scheduler still has to choose
+      a node, and that node's kubelet has to download the image and start the container. Until then
+      `kubectl get pods` shows `Pending` or `ContainerCreating`.
+
+  - id: pods-all-namespaces
+    difficulty: 3
+    type: fill
+    prompt: Type the command that lists the Pods of **all** namespaces at once.
+    accept:
+      - '(kubectl|k) get (pods?|po) (-A|--all-namespaces)'
+      - '(kubectl|k) get (-A|--all-namespaces) (pods?|po)'
+    answer: kubectl get pods -A
+    explain: >-
+      `-A` (long form `--all-namespaces`) makes `kubectl get` read every namespace and adds a `NAMESPACE` column.
+      It is the quickest way to find a Pod when you do not know where it lives.
+
+  - id: no-resources-found
+    difficulty: 3
+    type: choice
+    prompt: |
+      Yesterday you created a Pod named `db` in the namespace `team-a`. Today you type:
+
+      ```bash
+      kubectl get pods
+      ```
+
+      ```text
+      No resources found in default namespace.
+      ```
+
+      What is the most likely explanation?
+    options:
+      - text: "`kubectl` looked only in `default`, and the Pod is still running in `team-a`"
+        correct: true
+      - text: The Pod crashed during the night, so Kubernetes removed it
+      - text: Pods are listed only during the first hours after their creation
+      - text: Pods outside `default` can be shown only with `kubectl describe`
+    explain: >-
+      The message itself says where `kubectl` looked: in `default`. `kubectl get pods -n team-a` shows the Pod,
+      and `kubectl get pods -A` finds it even if you have forgotten the namespace. Kubernetes does not remove a
+      Pod because it crashed or because it is old.
+
+  - id: task-find-node
+    difficulty: 3
+    type: task
+    prompt: |
+      A Pod named `exam-where` is running in the namespace `default`.
+
+      Find out which **node** it runs on, and save the name of that node in the file `~/exam-node.txt`.
+    setup: |
+      rm -f ~/exam-node.txt
+      kubectl delete pod exam-where --ignore-not-found --now >/dev/null 2>&1 || true
+      kubectl run exam-where --image=nginx:1.27-alpine >/dev/null
+      kubectl wait --for=condition=Ready pod/exam-where --timeout=90s >/dev/null 2>&1 || true
+    check: |
+      [ -n "$(kubectl get pod exam-where -o jsonpath='{.spec.nodeName}')" ]
+      [ "$(tr -d '[:space:]' < ~/exam-node.txt)" = "$(kubectl get pod exam-where -o jsonpath='{.spec.nodeName}')" ]
+    wait: 10
+    solution: |
+      # Look at the NODE column:
+      kubectl get pod exam-where -o wide
+      # Then write the name you saw into the file, for example:  echo k3d-lab-agent-0 > ~/exam-node.txt
+      # This line reads the same value and writes it for you:
+      kubectl get pod exam-where -o jsonpath='{.spec.nodeName}' > ~/exam-node.txt
+    hint: >-
+      One option of `kubectl get pods` adds a `NODE` column. To write a word into a file:
+      `echo theword > ~/exam-node.txt`.
+    explain: >-
+      `kubectl get pods -o wide` adds the columns `IP` and `NODE`. (`kubectl describe pod exam-where` shows the same
+      in its `Node:` line.) The scheduler chose that node; you can read its choice, but you did not make it.
+
+  - id: events-or-logs
+    difficulty: 3
+    type: choice
+    prompt: |
+      `kubectl get pods` shows this:
+
+      ```text
+      NAME   READY   STATUS             RESTARTS   AGE
+      shop   0/1     ImagePullBackOff   0          2m
+      ```
+
+      Which is the best next step to find out **why** the Pod is not running?
+    options:
+      - text: "`kubectl describe pod shop`, then read the Events at the end"
+        correct: true
+      - text: "`kubectl logs shop`, then read the last lines that the program printed"
+      - text: "`kubectl get nodes -o wide`, then compare the nodes"
+      - text: "`kubectl explain pod`, then read about the field `status`"
+    explain: >-
+      The Events are written by the cluster (here by the kubelet), and they say why the image cannot be downloaded,
+      for example because its name is misspelt. `kubectl logs` shows what the **program** printed, and here no
+      program ever started, so there is nothing to read. `kubectl explain` documents the kind Pod in general,
+      not this Pod.
+
+  # ---------------------------------------------------------------- advanced
+  - id: delete-bare-pod
+    difficulty: 4
+    type: choice
+    prompt: |
+      You run these two commands:
+
+      ```bash
+      kubectl run web --image=nginx:1.27-alpine
+      kubectl delete pod web
+      ```
+
+      What happens after the second command?
+    options:
+      - text: "The Pod is gone for good: nothing was asked to keep a `web` Pod alive"
+        correct: true
+      - text: The controller manager notices that a Pod is missing and starts a replacement
+      - text: The Pod is stopped but kept, and `kubectl start web` would wake it up again
+      - text: The scheduler moves the Pod to another node and starts it there
+    explain: >-
+      Reconciliation compares reality with the **desired state**. You declared one Pod and then removed that
+      declaration, so desired and actual state agree: no Pod. A replacement only appears when something
+      declares "keep N copies running", which is what a Deployment does (Level 3). And Kubernetes has no
+      `kubectl start`: Pods are deleted and created, never stopped and woken up.
+
+  - id: namespace-facts
+    difficulty: 4
+    type: multi
+    prompt: Which statements about namespaces are true? Select **all** that apply.
+    options:
+      - text: Two Pods may have the same name if they are in different namespaces
+        correct: true
+      - text: Nodes do not belong to any namespace
+        correct: true
+      - text: A Pod cannot talk to a Pod that is in another namespace
+      - text: "`kubectl get pods -n dev` lists the Pods of `dev` and of `default`"
+    explain: >-
+      A namespace keeps **names** apart: a name must be unique only inside its namespace. Nodes (and namespaces
+      themselves) belong to the whole cluster. A namespace does not separate the network: Pods in different
+      namespaces can reach each other unless you add rules (Level 7). And `-n dev` reads `dev` only.
+
+  - id: logs-in-namespace
+    difficulty: 4
+    type: fill
+    prompt: A Pod named `web` lives in the namespace `shop`. Type the command that prints what its program has written so far.
+    accept:
+      - '(kubectl|k) logs (pods?/|po/)?web (-n[ =]?|--namespace[ =])shop'
+      - '(kubectl|k) logs (-n[ =]?|--namespace[ =])shop (pods?/|po/)?web'
+      - '(kubectl|k) (-n[ =]?|--namespace[ =])shop logs (pods?/|po/)?web'
+    answer: kubectl logs web -n shop
+    explain: >-
+      `kubectl logs <pod>` prints the output of the Pod's container. Without `-n shop`, `kubectl` would look for a
+      Pod named `web` in `default` and answer `pods "web" not found`.
+
+  - id: task-namespace-pod
+    difficulty: 4
+    type: task
+    prompt: |
+      Create a namespace named `exam-team`.
+
+      Inside it, run a Pod named `exam-api` from the image `httpd:2.4-alpine`. The Pod must reach the status `Running`.
+    setup: |
+      kubectl delete namespace exam-team --ignore-not-found >/dev/null 2>&1 || true
+    check: |
+      kubectl get namespace exam-team >/dev/null 2>&1
+      [ "$(kubectl get pod exam-api -n exam-team -o jsonpath='{.status.phase}' 2>/dev/null)" = Running ]
+      kubectl get pod exam-api -n exam-team -o jsonpath='{.spec.containers[0].image}' | grep -Eq '(^|/)httpd(:|@|$)'
+    wait: 60
+    solution: |
+      kubectl create namespace exam-team
+      kubectl run exam-api --image=httpd:2.4-alpine -n exam-team
+    hint: "Two commands: one creates the namespace, the other runs the Pod. The second one must name the namespace."
+    explain: >-
+      `kubectl create namespace` makes the new section, and `-n exam-team` on `kubectl run` puts the Pod inside it.
+      Without `-n`, the Pod would have been created in `default`.
+
+  - id: task-lost-pod
+    difficulty: 4
+    type: task
+    prompt: |
+      A colleague started a Pod named `exam-reporter` and now says that it has "disappeared": `kubectl get pods` does not list it.
+
+      The Pod still exists somewhere in the cluster. Its program has printed a line that contains a **secret word**.
+
+      Find the Pod, read what it printed, and save the secret word in the file `~/exam-word.txt`.
+    setup: |
+      mkdir -p ~/.zero-to-hero/tmp
+      rm -f ~/exam-word.txt
+      kubectl delete namespace exam-archive --ignore-not-found >/dev/null 2>&1 || true
+      kubectl create namespace exam-archive >/dev/null
+      word="zth$(head -c 4 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+      echo "$word" > ~/.zero-to-hero/tmp/exam-reporter.word
+      kubectl run exam-reporter -n exam-archive --image=busybox:1.36 -- sh -c "trap 'exit 0' TERM; echo 'report service starting'; echo 'the secret word is: $word'; echo 'waiting for work'; while true; do sleep 1; done" >/dev/null
+      kubectl wait --for=condition=Ready pod/exam-reporter -n exam-archive --timeout=90s >/dev/null 2>&1 || true
+    check: |
+      [ -s ~/.zero-to-hero/tmp/exam-reporter.word ]
+      grep -q "$(cat ~/.zero-to-hero/tmp/exam-reporter.word)" ~/exam-word.txt
+    wait: 10
+    solution: |
+      # Find the namespace of the Pod:
+      kubectl get pods -A
+      # Read what it printed, and keep only the word:
+      kubectl logs exam-reporter -n exam-archive | sed -n 's/.*secret word is: //p' > ~/exam-word.txt
+    hint: >-
+      `kubectl get pods` reads only one namespace. Which option makes it read all of them? Once you know where the
+      Pod lives, one command shows what a Pod's program printed. To write a word into a file:
+      `echo theword > ~/exam-word.txt`.
+    explain: >-
+      The Pod never disappeared: it lives in the namespace `exam-archive`, and plain `kubectl get pods` reads only
+      `default`. `kubectl get pods -A` shows its namespace, and `kubectl logs exam-reporter -n exam-archive`
+      prints its output.
+
+  # ---------------------------------------------------------------- expert
+  - id: docker-ps-no-pod
+    difficulty: 5
+    type: choice
+    prompt: |
+      In the lab, a Pod named `web` is `Running` on the node `k3d-lab-agent-0`.
+
+      You type `docker ps` in the lab's terminal. The list shows `k3d-lab-agent-0` and the other nodes, but **no** nginx container. Why?
+    options:
+      - text: The container was started inside the node, by the node's own container runtime
+        correct: true
+      - text: A Pod is only a description stored in etcd, so no real container exists anywhere for `web`
+      - text: The lab's Docker engine lists a container only when one of its ports has been published
+      - text: Kubernetes hides the containers of its Pods from `docker ps` until the Pod is deleted
+    explain: >-
+      In the lab, each node is itself a container in the lab's Docker engine. Inside the node, the kubelet hands
+      the Pod to the node's **own** container runtime (`containerd`), and that runtime starts the nginx container
+      there. The lab's Docker engine did not start it, so `docker ps` cannot list it. The container is very
+      real: `kubectl logs web` reads its output.
+
+  - id: scheduler-stopped
+    difficulty: 5
+    type: choice
+    prompt: |
+      Imagine that the **scheduler** of a cluster has stopped, while every other part still works. You type:
+
+      ```bash
+      kubectl run test --image=nginx:1.27-alpine
+      ```
+
+      What happens?
+    options:
+      - text: The Pod is created and stored, but it stays `Pending`, because nothing chooses a node for it
+        correct: true
+      - text: The command fails with an error, because `kubectl` cannot reach the cluster any more
+      - text: The kubelet of the least busy node notices the new Pod and starts it by itself
+      - text: The API server places the Pod on the control-plane node, where no scheduler is needed
+    explain: >-
+      `kubectl` talks to the API server, which still works, so the Pod is stored and `pod/test created` is printed.
+      But a kubelet only starts Pods that are **assigned to its node**, and assigning is the scheduler's job alone.
+      The Pod waits in `Pending` until the scheduler returns. Each part does one small job, and no part does
+      the job of another.
+
+  - id: no-kubeconfig
+    difficulty: 5
+    type: choice
+    prompt: |
+      On a new laptop you install only the `kubectl` program. Your cluster is running fine on its servers. You type `kubectl get nodes`, and the answer ends with this line:
+
+      ```text
+      The connection to the server localhost:8080 was refused - did you specify the right host or port?
+      ```
+
+      What is the most likely cause?
+    options:
+      - text: There is no kubeconfig file, so `kubectl` does not know where the API server is
+        correct: true
+      - text: The cluster has lost its worker nodes, so the API server has nothing to list
+      - text: "`kubectl` only works when it is started on one of the nodes of the cluster"
+      - text: The laptop has no container runtime, so `kubectl` cannot start its own containers
+    explain: >-
+      `kubectl` is only a client. It learns where the API server is, and which credentials to present, from the
+      **kubeconfig** file (`~/.kube/config`). Without that file it tries a built-in default address on the laptop
+      itself, where nothing is listening. The fix is to obtain a kubeconfig for the cluster. `kubectl` needs no
+      container runtime and can run on any machine that can reach the API server.
+
+  - id: task-fix-pod
+    difficulty: 5
+    type: task
+    prompt: |
+      Three Pods were started in the namespace `default`: `exam-shop-1`, `exam-shop-2` and `exam-shop-3`. All three are supposed to run the same web server.
+
+      One of them never starts. Find out which one, and **why**. Then repair the situation:
+
+      - in the end, three Pods with these three names are `Running`
+      - the two Pods that work already must stay untouched: do not delete or recreate them
+    setup: |
+      mkdir -p ~/.zero-to-hero/tmp
+      kubectl delete pod exam-shop-1 exam-shop-2 exam-shop-3 --ignore-not-found --now >/dev/null 2>&1 || true
+      kubectl run exam-shop-1 --image=nginx:1.27-alpine >/dev/null
+      kubectl run exam-shop-2 --image=nginx:1.27-alpnie >/dev/null
+      kubectl run exam-shop-3 --image=nginx:1.27-alpine >/dev/null
+      kubectl wait --for=condition=Ready pod/exam-shop-1 pod/exam-shop-3 --timeout=90s >/dev/null 2>&1 || true
+      kubectl get pod exam-shop-1 -o jsonpath='{.metadata.uid}' > ~/.zero-to-hero/tmp/exam-shop-1.uid
+      kubectl get pod exam-shop-3 -o jsonpath='{.metadata.uid}' > ~/.zero-to-hero/tmp/exam-shop-3.uid
+    check: |
+      [ "$(kubectl get pod exam-shop-1 -o jsonpath='{.status.phase}' 2>/dev/null)" = Running ]
+      [ "$(kubectl get pod exam-shop-2 -o jsonpath='{.status.phase}' 2>/dev/null)" = Running ]
+      [ "$(kubectl get pod exam-shop-3 -o jsonpath='{.status.phase}' 2>/dev/null)" = Running ]
+      kubectl get pod exam-shop-2 -o jsonpath='{.spec.containers[0].image}' | grep -Eq '(^|/)nginx(:|@|$)'
+      [ -s ~/.zero-to-hero/tmp/exam-shop-1.uid ]
+      [ "$(kubectl get pod exam-shop-1 -o jsonpath='{.metadata.uid}')" = "$(cat ~/.zero-to-hero/tmp/exam-shop-1.uid)" ]
+      [ "$(kubectl get pod exam-shop-3 -o jsonpath='{.metadata.uid}')" = "$(cat ~/.zero-to-hero/tmp/exam-shop-3.uid)" ]
+    wait: 60
+    solution: |
+      # 1. Which Pod is not Running?
+      kubectl get pods
+      # 2. Why? The Events at the end say that the image cannot be found.
+      kubectl describe pod exam-shop-2
+      # 3. Compare with a Pod that works: the image tag is misspelt (alpnie instead of alpine).
+      kubectl describe pod exam-shop-1
+      # 4. Replace the broken Pod by a correct one with the same name.
+      kubectl delete pod exam-shop-2
+      kubectl run exam-shop-2 --image=nginx:1.27-alpine
+    hint: >-
+      `kubectl get pods` shows which Pod is not `Running`. For the reason, read the Events at the end of
+      `kubectl describe pod`, and compare the `Image:` line with that of a Pod that works. You repair such a Pod by
+      deleting it and creating it again, correctly.
+    explain: >-
+      `exam-shop-2` was created with the image `nginx:1.27-alpnie`: the tag is misspelt, so no node can download it.
+      The status only says *what* is wrong (`ErrImagePull` or `ImagePullBackOff`). The Events in
+      `kubectl describe pod exam-shop-2` say *why*, and comparing with `exam-shop-1` shows the right image.
+      Get, describe, compare, fix: this is the method you will use for every broken Pod.

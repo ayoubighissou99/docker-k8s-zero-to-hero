@@ -1,0 +1,698 @@
+intro: >-
+  Six of the questions are hands-on: you solve them in the terminal and the lab checks the result.
+  Each one uses its own namespace, which is prepared for you. Several ask you to find out why something
+  is broken before you fix it. Start the cluster first if it is not running.
+
+questions:
+  # ---------------------------------------------------------------- warm-up
+  - id: authn-vs-authz
+    difficulty: 1
+    type: choice
+    prompt: Every request to the API server is first **authenticated**. What does that step decide?
+    options:
+      - text: Who the caller is
+        correct: true
+      - text: Whether the caller is allowed to do the action
+      - text: Whether the object in the request is acceptable
+      - text: Which node will run the Pod
+    explain: >-
+      Authentication answers "who are you?", from a certificate or a token. Whether that identity may do the
+      action is the next step, **authorisation** (RBAC). Inspecting the object itself is admission control,
+      the third gate.
+
+  - id: default-serviceaccount
+    difficulty: 1
+    type: choice
+    prompt: A Pod's manifest does not mention any ServiceAccount. Which identity does the Pod run as?
+    options:
+      - text: The ServiceAccount named `default` in the Pod's own namespace
+        correct: true
+      - text: The user who ran `kubectl apply` to create the Pod
+      - text: The administrator of the cluster, like every system component
+      - text: No identity, because only Pods that ask for an account get one
+    explain: >-
+      Every Pod runs as exactly one ServiceAccount. If `serviceAccountName` is not set, it is the `default`
+      account that Kubernetes creates in every namespace. The person who created the Pod does not lend it
+      their identity.
+
+  - id: who-gets-it
+    difficulty: 1
+    type: choice
+    prompt: In RBAC, which object says **who** receives a set of permissions?
+    options:
+      - text: A RoleBinding
+        correct: true
+      - text: A Role
+      - text: A ServiceAccount
+      - text: A Namespace
+    explain: >-
+      A Role only lists permissions (verbs on resources). A **RoleBinding** grants a Role to subjects: users,
+      groups or ServiceAccounts. A ServiceAccount is an identity; by itself it has no rights.
+
+  - id: can-i-fill
+    difficulty: 1
+    type: fill
+    prompt: Type the command that asks the cluster whether **you** are allowed to create Deployments (in your current namespace).
+    accept:
+      - '(kubectl|k) auth can-i create (deployments?(\.apps)?|deploy)'
+    answer: kubectl auth can-i create deployments
+    explain: "`kubectl auth can-i <verb> <resource>` asks the authorisation gate and prints `yes` or `no`, without doing the action."
+
+  - id: strictest-standard
+    difficulty: 1
+    type: choice
+    prompt: Which of the three Pod Security Standards is the **strictest**?
+    options:
+      - text: "`restricted`"
+        correct: true
+      - text: "`baseline`"
+      - text: "`privileged`"
+      - text: "`enforce`"
+    explain: >-
+      `privileged` allows everything, `baseline` blocks the known dangerous settings, and `restricted` accepts
+      only hardened Pods. `enforce` is not a standard: it is one of the three modes (`enforce`, `warn`, `audit`)
+      in which a standard can be applied to a namespace.
+
+  # ---------------------------------------------------------------- core
+  - id: role-without-binding
+    difficulty: 2
+    type: choice
+    prompt: |
+      You run these three commands as administrator:
+
+      ```bash
+      kubectl create serviceaccount bot -n shop
+      kubectl create role pod-reader --verb=get,list --resource=pods -n shop
+      kubectl auth can-i list pods -n shop --as=system:serviceaccount:shop:bot
+      ```
+
+      What does the last command print, and why?
+    options:
+      - text: "`no`: the Role exists, but no RoleBinding grants it to `bot`"
+        correct: true
+      - text: "`yes`: a Role applies to every ServiceAccount of its namespace"
+      - text: "`yes`: you are administrator, so `can-i` always answers yes"
+      - text: "An error: `--as` only works with user names, not with ServiceAccounts"
+    explain: >-
+      A Role names nobody. Until a RoleBinding hands it to a subject, it grants nothing. `--as` makes the
+      API server answer for the impersonated identity, not for you, and it accepts the full name of a
+      ServiceAccount (`system:serviceaccount:<namespace>:<name>`).
+
+  - id: read-forbidden
+    difficulty: 2
+    type: choice
+    prompt: |
+      A program in a Pod calls the API and receives this answer:
+
+      ```text
+      pods is forbidden: User "system:serviceaccount:shop:default" cannot list resource "pods" in API group "" in the namespace "shop"
+      ```
+
+      What does the message tell you?
+    options:
+      - text: The caller is known, the `default` ServiceAccount of `shop`, but no rule lets it list Pods there
+        correct: true
+      - text: The API server did not accept the caller's token, so it does not know who is calling
+      - text: The namespace `shop` exists, but it contains no Pods at the moment
+      - text: The namespace `shop` does not exist, so nothing can be listed in it
+    explain: >-
+      `Forbidden` (HTTP 403) comes from the authorisation gate: authentication already succeeded, and the
+      message even names the identity. A token that is not accepted gives `401 Unauthorized`. An empty namespace
+      gives an empty list, not an error.
+
+  - id: serviceaccount-facts
+    difficulty: 2
+    type: multi
+    prompt: Which statements about ServiceAccounts are true? Select **all** that apply.
+    options:
+      - text: A ServiceAccount is an object that lives in a namespace
+        correct: true
+      - text: Kubernetes creates one named `default` in every namespace
+        correct: true
+      - text: Every Pod runs as exactly one ServiceAccount
+        correct: true
+      - text: A new ServiceAccount may read all objects of its own namespace
+      - text: People log in to the cluster with a ServiceAccount made by `kubectl create user`
+    explain: >-
+      ServiceAccounts are namespaced objects meant for programs in Pods; each namespace gets a `default` one,
+      and each Pod runs as exactly one account. A new account has no rights until a binding grants some.
+      There is no `kubectl create user`: people are identified by certificates or tokens issued outside the cluster.
+
+  - id: secret-protection
+    difficulty: 2
+    type: choice
+    prompt: >-
+      The values in a Secret are only base64-encoded. What actually keeps the password in a Secret away
+      from a colleague who uses the same cluster?
+    options:
+      - text: RBAC, if no rule lets the colleague read Secrets in that namespace
+        correct: true
+      - text: The base64 encoding, which can only be reversed with the cluster's private key
+      - text: Nothing is needed, because Secrets can be used by Pods but never shown to people
+      - text: The `kubectl` command, which refuses to print the values of a Secret
+    explain: >-
+      base64 is an encoding that anyone can reverse (`base64 -d`): it protects nothing. `kubectl get secret -o yaml`
+      shows the values to whoever is allowed to `get` the Secret. So the real protection is who has that right,
+      which is why the built-in `view` role leaves Secrets out.
+
+  - id: task-create-rbac
+    difficulty: 2
+    type: task
+    prompt: |
+      The namespace `exam-rbac` has been created for you.
+
+      A monitoring tool will run there. Give it exactly the access it needs, all inside `exam-rbac`:
+
+      - a ServiceAccount named `exam-monitor`
+      - a Role named `exam-pod-reader` that allows `get`, `list` and `watch` on Pods
+      - a RoleBinding named `exam-monitor-binding` that grants this Role to the ServiceAccount
+
+      The account must not receive any other right.
+    setup: |
+      kubectl delete namespace exam-rbac --ignore-not-found >/dev/null 2>&1
+      kubectl create namespace exam-rbac >/dev/null
+    check: |
+      SA=system:serviceaccount:exam-rbac:exam-monitor
+      kubectl get serviceaccount exam-monitor -n exam-rbac
+      kubectl get role exam-pod-reader -n exam-rbac
+      [ "$(kubectl get rolebinding exam-monitor-binding -n exam-rbac -o jsonpath='{.roleRef.kind}/{.roleRef.name}')" = Role/exam-pod-reader ]
+      kubectl auth can-i get pods -n exam-rbac --as=$SA
+      kubectl auth can-i list pods -n exam-rbac --as=$SA
+      kubectl auth can-i watch pods -n exam-rbac --as=$SA
+      ! kubectl auth can-i delete pods -n exam-rbac --as=$SA
+      ! kubectl auth can-i create pods -n exam-rbac --as=$SA
+      ! kubectl auth can-i get secrets -n exam-rbac --as=$SA
+      ! kubectl auth can-i list pods -n default --as=$SA
+    wait: 60
+    solution: |
+      kubectl create serviceaccount exam-monitor -n exam-rbac
+      kubectl create role exam-pod-reader --verb=get,list,watch --resource=pods -n exam-rbac
+      kubectl create rolebinding exam-monitor-binding --role=exam-pod-reader --serviceaccount=exam-rbac:exam-monitor -n exam-rbac
+    hint: >-
+      Three `kubectl create` commands, each with `-n exam-rbac`. The option that names a ServiceAccount in a
+      binding wants `namespace:name`.
+    explain: >-
+      The ServiceAccount is the identity, the Role lists what may be done (`--verb`, `--resource`), and the
+      RoleBinding connects the two. Because all three live in `exam-rbac` and the Role names only three verbs
+      on Pods, the account can read Pods there and do nothing else, anywhere.
+
+  # ---------------------------------------------------------------- applied
+  - id: rolebinding-to-clusterrole
+    difficulty: 3
+    type: choice
+    prompt: |
+      This object is applied to the cluster:
+
+      ```yaml
+      apiVersion: rbac.authorization.k8s.io/v1
+      kind: RoleBinding
+      metadata:
+        name: jane-view
+        namespace: shop
+      subjects:
+        - kind: User
+          name: jane
+          apiGroup: rbac.authorization.k8s.io
+      roleRef:
+        kind: ClusterRole
+        name: view
+        apiGroup: rbac.authorization.k8s.io
+      ```
+
+      What may the user `jane` do?
+    options:
+      - text: Read most objects in the namespace `shop`, but not its Secrets, and nothing in other namespaces
+        correct: true
+      - text: Read most objects in every namespace of the cluster, because `view` is a ClusterRole
+      - text: Nothing at all, because a RoleBinding is not allowed to refer to a ClusterRole
+      - text: Read and change most objects of the namespace `shop`, including its Secrets
+    explain: >-
+      A RoleBinding may refer to a ClusterRole; the permissions then count **only in the binding's own namespace**.
+      Only a ClusterRoleBinding would make them count everywhere. `view` is read-only and leaves Secrets out;
+      changing objects needs `edit`.
+
+  - id: can-i-as-fill
+    difficulty: 3
+    type: fill
+    prompt: >-
+      Type the command that asks whether the ServiceAccount `bot` of the namespace `shop` is allowed to
+      **list Pods** in the namespace `shop`.
+    accept:
+      - '(kubectl|k) (?=.*(-n|--namespace)[= ]shop\b)(?=.*--as[= ]system:serviceaccount:shop:bot\b)(.+ )?auth can-i list (pods?|po)( .+)?'
+    answer: kubectl auth can-i list pods -n shop --as=system:serviceaccount:shop:bot
+    explain: >-
+      `--as` impersonates another identity, and the full name of a ServiceAccount is
+      `system:serviceaccount:<namespace>:<name>`. `-n shop` says where the Pods are; without it the question
+      would be about your current namespace.
+
+  - id: nonroot-root-image
+    difficulty: 3
+    type: choice
+    prompt: |
+      A Pod is created with this container. The `busybox:1.36` image starts its program as root.
+
+      ```yaml
+      containers:
+        - name: app
+          image: busybox:1.36
+          command: ["sleep", "infinity"]
+          securityContext:
+            runAsNonRoot: true
+      ```
+
+      What happens?
+    options:
+      - text: The Pod is accepted, but the container is never started and the Pod shows `CreateContainerConfigError`
+        correct: true
+      - text: Kubernetes picks an ordinary user automatically, and the container runs as that user
+      - text: The API server rejects the manifest when you apply it, with a message about `runAsNonRoot`
+      - text: The container runs as root after all, but Kubernetes removes all of its capabilities
+    explain: >-
+      `runAsNonRoot` is a check, not a change: the kubelet refuses to start a container that would run as user 0,
+      and the event says *container has runAsNonRoot and image will run as root*. To really change the user, add
+      `runAsUser` (for example 1000) or use an image built for an ordinary user.
+
+  - id: task-wrong-binding
+    difficulty: 3
+    type: task
+    prompt: |
+      In the namespace `exam-bind`, an application runs as the ServiceAccount `exam-app`. It must be able to
+      `get` and `list` ConfigMaps in `exam-bind`.
+
+      A colleague created the Role `exam-config-reader` and the RoleBinding `exam-app-binding` for this, but the
+      application still receives `Forbidden`.
+
+      Find the mistake and fix it. Afterwards:
+
+      - `exam-app` of `exam-bind` can `get` and `list` ConfigMaps in `exam-bind`, and has no other new right
+      - no other account has this access
+    setup: |
+      kubectl delete namespace exam-bind --ignore-not-found >/dev/null 2>&1
+      kubectl create namespace exam-bind >/dev/null
+      kubectl create serviceaccount exam-app -n exam-bind >/dev/null
+      kubectl create role exam-config-reader --verb=get,list --resource=configmaps -n exam-bind >/dev/null
+      kubectl create rolebinding exam-app-binding --role=exam-config-reader --serviceaccount=default:exam-app -n exam-bind >/dev/null
+    check: |
+      SA=system:serviceaccount:exam-bind:exam-app
+      kubectl auth can-i list configmaps -n exam-bind --as=$SA
+      kubectl auth can-i get configmaps -n exam-bind --as=$SA
+      ! kubectl auth can-i delete configmaps -n exam-bind --as=$SA
+      ! kubectl auth can-i list secrets -n exam-bind --as=$SA
+      ! kubectl auth can-i list configmaps -n default --as=$SA
+      ! kubectl auth can-i list configmaps -n exam-bind --as=system:serviceaccount:default:exam-app
+      ! kubectl auth can-i list configmaps -n exam-bind --as=system:serviceaccount:exam-bind:default
+    wait: 60
+    solution: |
+      kubectl describe rolebinding exam-app-binding -n exam-bind
+      kubectl delete rolebinding exam-app-binding -n exam-bind
+      kubectl create rolebinding exam-app-binding --role=exam-config-reader --serviceaccount=exam-bind:exam-app -n exam-bind
+    hint: >-
+      Ask `kubectl auth can-i … --as=…` to see the problem for yourself, then `kubectl describe` the Role and
+      the RoleBinding. Compare each line of the binding's subject with the real account.
+    explain: >-
+      The Role was fine. The binding's subject was the ServiceAccount `exam-app` **of the namespace `default`**,
+      an account that does not even exist: Kubernetes accepts such a binding without a warning. Recreating the
+      binding with `--serviceaccount=exam-bind:exam-app` (or editing `subjects`) gives the Role to the right
+      account. Creating a second binding and leaving the wrong one would work too, but would leave a stray grant behind.
+
+  - id: task-no-token
+    difficulty: 3
+    type: task
+    prompt: |
+      In the namespace `exam-notoken`, the Deployment `exam-web` runs a plain web server with 2 replicas.
+      It never calls the Kubernetes API.
+
+      Make sure its Pods no longer get a ServiceAccount token mounted. Both replicas must be running
+      without a token.
+    setup: |
+      kubectl delete namespace exam-notoken --ignore-not-found >/dev/null 2>&1
+      kubectl create namespace exam-notoken >/dev/null
+      kubectl create deployment exam-web --image=nginx:1.27-alpine --replicas=2 -n exam-notoken >/dev/null
+    check: |
+      [ "$(kubectl get deployment exam-web -n exam-notoken -o jsonpath='{.status.replicas}/{.status.updatedReplicas}/{.status.readyReplicas}')" = 2/2/2 ]
+      [ "$(kubectl get pods -n exam-notoken --no-headers | wc -l)" -eq 2 ]
+      [ -z "$(kubectl get pods -n exam-notoken -o jsonpath='{.items[*].spec.volumes[*].projected.sources[*].serviceAccountToken.path}')" ]
+    wait: 60
+    solution: |
+      kubectl patch deployment exam-web -n exam-notoken -p '{"spec":{"template":{"spec":{"automountServiceAccountToken":false}}}}'
+      kubectl rollout status deployment/exam-web -n exam-notoken --timeout=180s
+    hint: >-
+      One field of the Pod spec switches the token off. In a Deployment it belongs in the Pod template
+      (`spec.template.spec`), and the Pods must be replaced before it has an effect.
+    explain: >-
+      `automountServiceAccountToken: false` in the Pod template stops Kubernetes from mounting the token.
+      Changing the template starts a rollout, which replaces the old Pods (a running Pod cannot be changed).
+      Without a token, a break-in into the web server gives the attacker no identity to use against the API.
+
+  # ---------------------------------------------------------------- advanced
+  - id: readonly-needs-tmp
+    difficulty: 4
+    type: choice
+    prompt: |
+      An application runs with `readOnlyRootFilesystem: true`. It crashes at start with:
+
+      ```text
+      cannot create /tmp/cache.db: Read-only file system
+      ```
+
+      Which fix keeps the protection?
+    options:
+      - text: Mount an `emptyDir` volume at `/tmp`
+        correct: true
+      - text: "Set `runAsUser: 0`, because root may write anywhere"
+      - text: "Set `allowPrivilegeEscalation: true` for this container"
+      - text: "Add `capabilities: add: [\"ALL\"]` to the container"
+    explain: >-
+      A read-only root filesystem applies to every user, root included, and capabilities do not change it.
+      A volume is a separate filesystem: an `emptyDir` mounted at `/tmp` gives the app a writable scratch
+      folder while the rest of the container stays read-only.
+
+  - id: restricted-requires
+    difficulty: 4
+    type: multi
+    prompt: Which of these settings does the `restricted` Pod Security Standard **require**? Select **all** that apply.
+    options:
+      - text: "`allowPrivilegeEscalation: false`"
+        correct: true
+      - text: "`capabilities: drop: [\"ALL\"]`"
+        correct: true
+      - text: "`runAsNonRoot: true`"
+        correct: true
+      - text: "`readOnlyRootFilesystem: true`"
+      - text: "`automountServiceAccountToken: false`"
+    explain: >-
+      `restricted` requires four settings of every container: no privilege escalation, all capabilities dropped,
+      running as non-root, and a seccomp profile (`RuntimeDefault`). A read-only filesystem and a Pod without a token are good
+      practice, but the standard does not ask for them.
+
+  - id: label-existing-pods
+    difficulty: 4
+    type: choice
+    prompt: |
+      The namespace `shop` contains running Pods that have no `securityContext` at all. You run:
+
+      ```bash
+      kubectl label namespace shop pod-security.kubernetes.io/enforce=restricted
+      ```
+
+      What happens to those Pods?
+    options:
+      - text: They keep running, and only Pods created from now on are checked
+        correct: true
+      - text: They are deleted at once, because they break the standard
+      - text: The command is refused as long as the namespace contains Pods that break the standard
+      - text: Kubernetes adds the missing settings to them and restarts them
+    explain: >-
+      Pod Security admission checks Pods **when they are created**. Existing Pods are left alone (the command
+      only prints a warning that lists them), and Kubernetes never rewrites a Pod to make it comply. The danger
+      comes later: the next rollout or restart creates new Pods, and those are rejected. Preview with
+      `--dry-run=server` first.
+
+  - id: task-narrow-role
+    difficulty: 4
+    type: task
+    prompt: |
+      In the namespace `exam-narrow`, a deployment tool runs as the ServiceAccount `exam-deployer`, which is
+      bound to the Role `exam-deployer`. Somebody was in a hurry: that Role allows **every** action on **every**
+      resource.
+
+      The tool only needs to:
+
+      - read Pods: `get`, `list`, `watch`
+      - read and change Deployments: `get`, `list`, `watch`, `update`, `patch`
+
+      Narrow the Role `exam-deployer` to exactly that. Keep the names of the Role and of the ServiceAccount.
+    setup: |
+      kubectl delete namespace exam-narrow --ignore-not-found >/dev/null 2>&1
+      kubectl create namespace exam-narrow >/dev/null
+      kubectl create serviceaccount exam-deployer -n exam-narrow >/dev/null
+      cat <<'EOF' | kubectl apply -f - >/dev/null
+      apiVersion: rbac.authorization.k8s.io/v1
+      kind: Role
+      metadata:
+        name: exam-deployer
+        namespace: exam-narrow
+      rules:
+        - apiGroups: ["*"]
+          resources: ["*"]
+          verbs: ["*"]
+      EOF
+      kubectl create rolebinding exam-deployer --role=exam-deployer --serviceaccount=exam-narrow:exam-deployer -n exam-narrow >/dev/null
+    check: |
+      SA=system:serviceaccount:exam-narrow:exam-deployer
+      kubectl get role exam-deployer -n exam-narrow
+      kubectl auth can-i get pods -n exam-narrow --as=$SA
+      kubectl auth can-i list pods -n exam-narrow --as=$SA
+      kubectl auth can-i watch pods -n exam-narrow --as=$SA
+      kubectl auth can-i get deployments.apps -n exam-narrow --as=$SA
+      kubectl auth can-i list deployments.apps -n exam-narrow --as=$SA
+      kubectl auth can-i watch deployments.apps -n exam-narrow --as=$SA
+      kubectl auth can-i update deployments.apps -n exam-narrow --as=$SA
+      kubectl auth can-i patch deployments.apps -n exam-narrow --as=$SA
+      ! kubectl auth can-i create deployments.apps -n exam-narrow --as=$SA
+      ! kubectl auth can-i delete deployments.apps -n exam-narrow --as=$SA
+      ! kubectl auth can-i create pods -n exam-narrow --as=$SA
+      ! kubectl auth can-i delete pods -n exam-narrow --as=$SA
+      ! kubectl auth can-i get secrets -n exam-narrow --as=$SA
+      ! kubectl auth can-i list configmaps -n exam-narrow --as=$SA
+      ! kubectl auth can-i create rolebindings.rbac.authorization.k8s.io -n exam-narrow --as=$SA
+    wait: 60
+    solution: |
+      cat <<'EOF' | kubectl apply -f -
+      apiVersion: rbac.authorization.k8s.io/v1
+      kind: Role
+      metadata:
+        name: exam-deployer
+        namespace: exam-narrow
+      rules:
+        - apiGroups: [""]
+          resources: ["pods"]
+          verbs: ["get", "list", "watch"]
+        - apiGroups: ["apps"]
+          resources: ["deployments"]
+          verbs: ["get", "list", "watch", "update", "patch"]
+      EOF
+    hint: >-
+      Look at the Role with `kubectl get role exam-deployer -n exam-narrow -o yaml`. You need two rules, because
+      Pods and Deployments get different verbs and live in different API groups (`""` and `"apps"`).
+      `kubectl edit role` works, and so does applying a manifest with the same name.
+    explain: >-
+      A wildcard Role makes its ServiceAccount an administrator of the namespace: it could read every Secret and
+      even hand out more rights. Least privilege replaces `"*"` with named verbs on named resources: one rule for
+      Pods in the core group `""`, one for Deployments in the group `apps`. The RoleBinding did not need to change,
+      because it refers to the Role by name.
+
+  - id: task-restricted-pod
+    difficulty: 4
+    type: task
+    prompt: |
+      The namespace `exam-restricted` enforces the `restricted` Pod Security Standard.
+
+      The file `~/exam-worker.yaml` describes a Pod named `exam-worker` for that namespace, but
+      `kubectl apply -f ~/exam-worker.yaml` is refused.
+
+      Change the manifest (use the Files button or any editor) until the Pod is accepted **and running** in
+      `exam-restricted`. Keep its name, its image and its command, and do not change the labels of the namespace.
+    setup: |
+      kubectl delete namespace exam-restricted --ignore-not-found >/dev/null 2>&1
+      kubectl create namespace exam-restricted >/dev/null
+      kubectl label namespace exam-restricted pod-security.kubernetes.io/enforce=restricted >/dev/null
+      cat > ~/exam-worker.yaml <<'EOF'
+      apiVersion: v1
+      kind: Pod
+      metadata:
+        name: exam-worker
+        namespace: exam-restricted
+      spec:
+        containers:
+          - name: worker
+            image: busybox:1.36
+            command: ["sh", "-c", "while true; do date; sleep 5; done"]
+      EOF
+    check: |
+      [ "$(kubectl get namespace exam-restricted -o jsonpath='{.metadata.labels.pod-security\.kubernetes\.io/enforce}')" = restricted ]
+      [ "$(kubectl get pod exam-worker -n exam-restricted -o jsonpath='{.spec.containers[0].image}')" = busybox:1.36 ]
+      [ "$(kubectl get pod exam-worker -n exam-restricted -o jsonpath='{.status.phase}')" = Running ]
+      [ "$(kubectl get pod exam-worker -n exam-restricted -o jsonpath='{.status.containerStatuses[0].ready}')" = true ]
+      kubectl logs exam-worker -n exam-restricted --tail=1 | grep -q .
+    wait: 60
+    solution: |
+      cat > ~/exam-worker.yaml <<'EOF'
+      apiVersion: v1
+      kind: Pod
+      metadata:
+        name: exam-worker
+        namespace: exam-restricted
+      spec:
+        securityContext:
+          runAsNonRoot: true
+          runAsUser: 1000
+          seccompProfile:
+            type: RuntimeDefault
+        containers:
+          - name: worker
+            image: busybox:1.36
+            command: ["sh", "-c", "while true; do date; sleep 5; done"]
+            securityContext:
+              allowPrivilegeEscalation: false
+              capabilities:
+                drop: ["ALL"]
+      EOF
+      kubectl apply -f ~/exam-worker.yaml
+    hint: >-
+      Apply the file and read the error: it lists every setting that is missing. If the Pod is then accepted
+      but does not start, `kubectl describe pod exam-worker -n exam-restricted` tells you why. If you need to
+      change a Pod that already exists, delete it and apply the file again.
+    explain: >-
+      The error names the four settings that `restricted` requires: `allowPrivilegeEscalation: false`, capabilities
+      dropped, `runAsNonRoot: true` and a `RuntimeDefault` seccomp profile. With only those, the Pod is accepted
+      but stays in `CreateContainerConfigError`, because the busybox image would run as root and `runAsNonRoot`
+      only checks. `runAsUser: 1000` makes it really run as an ordinary user.
+
+  # ---------------------------------------------------------------- expert
+  - id: deployment-zero-pods
+    difficulty: 5
+    type: choice
+    prompt: |
+      A colleague applied a Deployment to the namespace `vault`, which enforces `restricted`. Ten minutes later:
+
+      ```text
+      $ kubectl get deployment api -n vault
+      NAME   READY   UP-TO-DATE   AVAILABLE   AGE
+      api    0/2     0            0           10m
+      $ kubectl get pods -n vault
+      No resources found in vault namespace.
+      ```
+
+      Where is the reason written?
+    options:
+      - text: In the events of the Deployment's ReplicaSet, shown by `kubectl describe replicaset -n vault`
+        correct: true
+      - text: In the output of `kubectl logs deployment/api -n vault`
+      - text: In the events of the Pods, shown by `kubectl describe pods -n vault`
+      - text: Nowhere in the cluster, because the Pods are waiting for a node with enough room
+    explain: >-
+      Pod Security admission checks Pods, not Deployments, so the Deployment was accepted (with a warning that is
+      easy to miss). The **ReplicaSet** is the one whose requests to create Pods are refused, and it records
+      `FailedCreate … violates PodSecurity` in its events. There are no Pods, so there is nothing to describe and
+      no logs to read; Pods waiting for room would exist and show `Pending`.
+
+  - id: create-pods-reads-secrets
+    difficulty: 5
+    type: choice
+    prompt: >-
+      Dana's Role in the namespace `shop` allows her to create Pods and to read their logs. No rule gives her
+      any verb on Secrets. Can she find out the password stored in the Secret `db-pass` of `shop`?
+    options:
+      - text: Yes, she can create a Pod that uses `db-pass` and prints its value, then read the Pod's logs
+        correct: true
+      - text: No, without `get` on Secrets the API server never gives the value to anything she creates
+      - text: No, a Pod may only use the Secrets that its ServiceAccount is allowed to read
+      - text: Only if the Pod has a ServiceAccount token mounted
+    explain: >-
+      A Pod may mount, or load into its environment, any Secret of its own namespace: the kubelet delivers it,
+      and neither Dana's rights nor those of the Pod's ServiceAccount are checked for that. So the right to
+      create Pods in a namespace is in practice the right to read its Secrets. Applications that must not see
+      each other's Secrets belong in different namespaces.
+
+  - id: stolen-token
+    difficulty: 5
+    type: multi
+    prompt: |
+      A Pod runs as the ServiceAccount `ci`. A **ClusterRoleBinding** grants `ci` the built-in ClusterRole `edit`.
+      An attacker manages to run commands inside the Pod's container.
+
+      Which statements are true? Select **all** that apply.
+    options:
+      - text: The attacker can read the mounted token and call the API as `ci`
+        correct: true
+      - text: The attacker can read the Secrets of every namespace
+        correct: true
+      - text: The attacker can create a ClusterRoleBinding that makes `ci` a `cluster-admin`
+      - text: The stolen token keeps working after the Pod has been deleted
+    explain: >-
+      The token is a file in the container, so whoever is inside holds the identity of `ci`. `edit` includes
+      reading Secrets, and a ClusterRoleBinding makes it count in every namespace: a RoleBinding in one namespace
+      would have limited the damage. `edit` does not allow managing Roles or bindings, and the token is tied to
+      its Pod: it stops working when the Pod is deleted.
+
+  - id: task-forbidden-app
+    difficulty: 5
+    type: task
+    prompt: |
+      In the namespace `exam-watch`, the Deployment `exam-watcher` runs a small program that lists the Pods of
+      its own namespace through the Kubernetes API every 5 seconds. It prints the result of every attempt,
+      and every attempt fails.
+
+      A ServiceAccount `exam-watcher`, a Role and a RoleBinding were prepared for it, but something is wrong.
+      There may be more than one mistake.
+
+      Find out why the program fails, and fix it. Afterwards:
+
+      - the program runs as the ServiceAccount `exam-watcher` and its log shows that the Pods were listed
+      - `exam-watcher` may read Pods in `exam-watch`, and nothing else
+      - the `default` ServiceAccount of `exam-watch` has no rights
+    setup: |
+      kubectl delete namespace exam-watch --ignore-not-found >/dev/null 2>&1
+      kubectl create namespace exam-watch >/dev/null
+      kubectl create serviceaccount exam-watcher -n exam-watch >/dev/null
+      kubectl create role exam-pod-lister --verb=get --resource=pods -n exam-watch >/dev/null
+      kubectl create rolebinding exam-watcher --role=exam-pod-lister --serviceaccount=exam-watch:exam-watcher -n exam-watch >/dev/null
+      cat <<'EOF' | kubectl apply -f - >/dev/null
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: exam-watcher
+        namespace: exam-watch
+      spec:
+        replicas: 1
+        selector:
+          matchLabels:
+            app: exam-watcher
+        template:
+          metadata:
+            labels:
+              app: exam-watcher
+          spec:
+            terminationGracePeriodSeconds: 2
+            containers:
+              - name: watcher
+                image: curlimages/curl:8.11.1
+                workingDir: /var/run/secrets/kubernetes.io/serviceaccount
+                command:
+                  - sh
+                  - -c
+                  - |
+                    while true; do
+                      code=$(curl -s --max-time 10 -o /tmp/answer -w '%{http_code}' --cacert ca.crt -H "Authorization: Bearer $(cat token)" https://kubernetes.default.svc/api/v1/namespaces/exam-watch/pods)
+                      if [ "$code" = 200 ]; then echo "OK: HTTP 200, the Pods were listed"; else echo "FAILED: HTTP $code"; grep '"message"' /tmp/answer; fi
+                      sleep 5
+                    done
+      EOF
+    check: |
+      SA=system:serviceaccount:exam-watch:exam-watcher
+      [ "$(kubectl get deployment exam-watcher -n exam-watch -o jsonpath='{.spec.template.spec.serviceAccountName}')" = exam-watcher ]
+      kubectl auth can-i list pods -n exam-watch --as=$SA
+      ! kubectl auth can-i delete pods -n exam-watch --as=$SA
+      ! kubectl auth can-i create pods -n exam-watch --as=$SA
+      ! kubectl auth can-i list secrets -n exam-watch --as=$SA
+      ! kubectl auth can-i list pods -n default --as=$SA
+      ! kubectl auth can-i list pods -n exam-watch --as=system:serviceaccount:exam-watch:default
+      [ "$(kubectl get deployment exam-watcher -n exam-watch -o jsonpath='{.status.replicas}/{.status.updatedReplicas}/{.status.readyReplicas}')" = 1/1/1 ]
+      kubectl logs deployment/exam-watcher -n exam-watch --tail=1 | grep -q 'HTTP 200'
+    wait: 60
+    solution: |
+      # kubectl logs deployment/exam-watcher -n exam-watch   shows who was refused, and for which verb
+      kubectl set serviceaccount deployment exam-watcher exam-watcher -n exam-watch
+      kubectl delete role exam-pod-lister -n exam-watch
+      kubectl create role exam-pod-lister --verb=get,list,watch --resource=pods -n exam-watch
+      kubectl rollout status deployment/exam-watcher -n exam-watch --timeout=180s
+    hint: >-
+      Start with `kubectl logs deployment/exam-watcher -n exam-watch`: the message names the identity that was
+      refused and the verb it needed. Is that the identity you expected? After each fix, read the log again.
+    explain: >-
+      The log said `User "system:serviceaccount:exam-watch:default" cannot list resource "pods"`: the Pod template
+      had no `serviceAccountName`, so the program ran as `default`. Setting it (in `spec.template.spec`, or with
+      `kubectl set serviceaccount`) changes the message to name `exam-watcher`, which reveals the second mistake:
+      the Role allowed only `get`, and listing needs `list`. Giving rights to `default` would also have silenced
+      the error, but every other Pod of the namespace would have received them too.

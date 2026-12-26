@@ -1,0 +1,19 @@
+id: k8s-11
+title: Running Kubernetes Like a Pro
+tier: Pro
+summary: Troubleshoot methodically, package and customise applications, and release without downtime.
+minutes: 180
+objectives:
+  - Find the cause of a failing workload with a fixed method (`get`, `describe`, `logs`, `events`, `debug`)
+  - Recognise the common failures by their status, and fix each one
+  - Package an application as a Helm chart, then upgrade, roll back and remove its releases
+  - Customise one set of manifests for several environments with Kustomize
+  - Release a new version with a blue/green switch or a canary, without losing requests
+lessons:
+  - 01-troubleshooting-method
+  - 02-field-guide
+  - 03-kubectl-debug
+  - 04-helm
+  - 05-kustomize
+  - 06-release-strategies
+  - 07-zero-downtime

@@ -1,0 +1,549 @@
+intro: >-
+  Five of the questions are hands-on: you solve them in the terminal and the lab checks the result.
+  Each of these tasks has its own namespace, so remember `-n`.
+
+questions:
+  # ---------------------------------------------------------------- warm-up
+  - id: what-deployment-does
+    difficulty: 1
+    type: choice
+    prompt: What is the main job of a **Deployment**?
+    options:
+      - text: To keep a chosen number of identical Pods running, and to replace them step by step when a new version arrives
+        correct: true
+      - text: To decide on which node each new Pod is placed
+      - text: To store container images so that the nodes can download them
+      - text: To let several containers share one network address and one set of volumes
+    explain: >-
+      A Deployment holds your wish: which Pod, how many copies, and how to update them. Placing Pods on nodes is the
+      scheduler's job, images are stored in a registry, and sharing a network between containers is what a Pod does.
+
+  - id: bare-pod-deleted
+    difficulty: 1
+    type: choice
+    prompt: |
+      You create a Pod directly, and later delete it:
+
+      ```bash
+      kubectl run test --image=nginx:1.27-alpine
+      kubectl delete pod test
+      ```
+
+      What happens next?
+    options:
+      - text: Nothing. The Pod is gone, because no controller looks after a bare Pod
+        correct: true
+      - text: Kubernetes starts a replacement Pod within a few seconds
+      - text: The Pod is moved to another node and continues there
+      - text: The Pod is only stopped, and starts again when the node has free room
+    explain: >-
+      A Pod that you create yourself is a **bare Pod**: nothing counts it, so nothing replaces it. Only Pods that
+      belong to a controller, such as the ReplicaSet of a Deployment, are created again. A Pod never moves to
+      another node.
+
+  - id: replicas-field
+    difficulty: 1
+    type: choice
+    prompt: Which field of a Deployment manifest says **how many** Pods should run?
+    options:
+      - text: "`spec.replicas`"
+        correct: true
+      - text: "`spec.selector`"
+      - text: "`spec.template`"
+      - text: "`spec.strategy`"
+    explain: >-
+      `replicas` is the number of Pods. `selector` says which Pods belong to the Deployment, `template` describes
+      what one Pod looks like, and `strategy` says how Pods are replaced during an update.
+
+  - id: scale-fill
+    difficulty: 1
+    type: fill
+    prompt: Type the command that changes the Deployment named `web` to **5** replicas.
+    accept:
+      - '(kubectl|k) scale (deployments?(\.apps)?|deploy)[ /]web --replicas[= ]5'
+      - '(kubectl|k) scale --replicas[= ]5 (deployments?(\.apps)?|deploy)[ /]web'
+    answer: kubectl scale deployment web --replicas=5
+    explain: >-
+      `kubectl scale` changes only the number of Pods that the Deployment wants. The ReplicaSet then creates or
+      deletes Pods until the count is right.
+
+  - id: rollout-status-command
+    difficulty: 1
+    type: choice
+    prompt: Which command follows a rolling update of the Deployment `web` and returns when the update is complete?
+    options:
+      - text: "`kubectl rollout status deployment/web`"
+        correct: true
+      - text: "`kubectl rollout history deployment/web`"
+      - text: "`kubectl rollout undo deployment/web`"
+      - text: "`kubectl rollout restart deployment/web`"
+    explain: >-
+      `rollout status` prints the progress and ends when all Pods run the new version. `history` lists the stored
+      revisions, `undo` goes back to an earlier one, and `restart` starts a new rollout that replaces every Pod.
+
+  # ---------------------------------------------------------------- core
+  - id: recreate-strategy
+    difficulty: 2
+    type: choice
+    prompt: |
+      A Deployment contains these lines:
+
+      ```yaml
+      strategy:
+        type: Recreate
+      ```
+
+      What happens when you change its image?
+    options:
+      - text: All old Pods are stopped first, then the new Pods are started, so the app is down for a moment
+        correct: true
+      - text: The new Pods are started first, and the old Pods are stopped once all new ones are ready
+      - text: The Pods are replaced one at a time, so the app stays available
+      - text: The Deployment is deleted and has to be created again from its file
+    explain: >-
+      `Recreate` removes every old Pod before it creates a new one. That costs a short downtime, but old and new
+      Pods never run at the same time. Replacing Pods a few at a time is what the default strategy, `RollingUpdate`, does.
+
+  - id: how-replicaset-finds-pods
+    difficulty: 2
+    type: choice
+    prompt: How does a ReplicaSet decide which Pods belong to it?
+    options:
+      - text: By their labels. It counts the Pods that match its selector
+        correct: true
+      - text: By their names. It counts the Pods whose name starts with its own name
+      - text: By their node. It counts the Pods on the node where it was created
+      - text: By their image. It counts the Pods that run the image from its template
+    explain: >-
+      The link between a Deployment, its ReplicaSet and its Pods is made of **labels**. The Pod names do begin
+      with the ReplicaSet's name, but that is only a naming habit: the counting is done with the selector.
+
+  - id: delete-one-pod
+    difficulty: 2
+    type: choice
+    prompt: |
+      A Deployment named `web` has `replicas: 3`. You delete one of its Pods:
+
+      ```bash
+      kubectl delete pod web-6d5f8b7c4d-x7k2p
+      ```
+
+      What do you see a few seconds later?
+    options:
+      - text: Three Pods again. Two are the old ones, and one is new and has a different name
+        correct: true
+      - text: Two Pods. A Deployment creates Pods only at the moment it is applied
+      - text: Three Pods again. The new one took over the name `web-6d5f8b7c4d-x7k2p`
+      - text: No Pods. Deleting one Pod of a Deployment stops all the others
+    explain: >-
+      The ReplicaSet counts 2 Pods, wants 3, and creates one more at once: this is self-healing. The replacement
+      is a brand-new Pod with a new random ending in its name, a new IP address and an empty filesystem.
+
+  - id: deployment-facts
+    difficulty: 2
+    type: multi
+    prompt: Which statements about Deployments are true? Select **all** that apply.
+    options:
+      - text: Deleting a Deployment also deletes its ReplicaSets and its Pods
+        correct: true
+      - text: The Pods of a Deployment get generated names that you do not choose
+        correct: true
+      - text: Scaling a Deployment from 2 to 5 replicas creates a new ReplicaSet
+      - text: A Deployment with `replicas` set to 0 is refused by the cluster
+    explain: >-
+      Each object records its owner, so removing the Deployment removes everything below it, and the Pod names
+      are made from the ReplicaSet's name plus random characters. Scaling only changes a number in the existing
+      ReplicaSet; a new ReplicaSet appears only for a new version of the Pod template. `replicas: 0` is allowed:
+      the Deployment stays, without Pods.
+
+  - id: task-create-deployment
+    difficulty: 2
+    type: task
+    prompt: |
+      The namespace `exam-shop` exists and is empty.
+
+      Create a Deployment in it that fulfils all of this:
+
+      - its name is `exam-web`
+      - its Pods run the image `nginx:1.27-alpine`
+      - it keeps **3** Pods running, and all three are ready
+    setup: |
+      kubectl create namespace exam-shop >/dev/null 2>&1 || true
+      kubectl delete deployment exam-web -n exam-shop --ignore-not-found >/dev/null 2>&1 || true
+    check: |
+      [ "$(kubectl get deployment exam-web -n exam-shop -o jsonpath='{.spec.replicas}' 2>/dev/null)" = 3 ]
+      [ "$(kubectl get deployment exam-web -n exam-shop -o jsonpath='{.spec.template.spec.containers[0].image}')" = nginx:1.27-alpine ]
+      [ "$(kubectl get deployment exam-web -n exam-shop -o jsonpath='{.status.readyReplicas}')" = 3 ]
+    wait: 90
+    solution: |
+      kubectl create deployment exam-web --image=nginx:1.27-alpine --replicas=3 -n exam-shop
+    hint: "One command can do it: `kubectl create deployment` has an option for the image and one for the number of Pods. Did you name the namespace with `-n`?"
+    explain: >-
+      `kubectl create deployment exam-web --image=nginx:1.27-alpine --replicas=3 -n exam-shop` creates the
+      Deployment, which creates a ReplicaSet, which creates the three Pods. Writing a manifest and applying it
+      with `-n exam-shop` is just as good.
+
+  # ---------------------------------------------------------------- applied
+  - id: pod-name-parts
+    difficulty: 3
+    type: choice
+    prompt: "`kubectl get pods` lists a Pod named `shop-7c9d8b6f5d-q4m8z`. What do the three parts of this name tell you?"
+    options:
+      - text: The Deployment is `shop`, its ReplicaSet is `shop-7c9d8b6f5d`, and `q4m8z` is a random ending for this Pod
+        correct: true
+      - text: The namespace is `shop`, the node has the ID `7c9d8b6f5d`, and `q4m8z` is the short form of the Pod's IP address
+      - text: The Deployment is `shop`, the image version is `7c9d8b6f5d`, and `q4m8z` counts the restarts
+      - text: The image is `shop`, the Deployment has the ID `7c9d8b6f5d`, and `q4m8z` is the revision
+    explain: >-
+      A Deployment's ReplicaSet is named after the Deployment plus a code for the Pod template. Each Pod is named
+      after its ReplicaSet plus five random characters. A new version of the template gives a new code; a
+      replaced Pod gets a new ending.
+
+  - id: set-image-fill
+    difficulty: 3
+    type: fill
+    prompt: |
+      The Deployment `web` has one container, named `nginx`.
+
+      Type the command that changes the image of this container to `nginx:1.28-alpine`.
+    accept:
+      - '(kubectl|k) set image (deployments?(\.apps)?|deploy)[ /]web (nginx|\*)=nginx:1\.28-alpine'
+    answer: kubectl set image deployment/web nginx=nginx:1.28-alpine
+    explain: >-
+      `kubectl set image` takes the Deployment, then `container-name=new-image`. Because the image is part of the
+      Pod template, this starts a rolling update.
+
+  - id: two-replicasets
+    difficulty: 3
+    type: choice
+    prompt: |
+      Some time after an update of the Deployment `web`, you see this:
+
+      ```text
+      $ kubectl get replicasets
+      NAME             DESIRED   CURRENT   READY   AGE
+      web-5c8f9d7b6c   3         3         3       4m
+      web-7d4b9c6f5d   0         0         0       2h
+      ```
+
+      Why does `web-7d4b9c6f5d` still exist?
+    options:
+      - text: It holds the previous version of the Pod template, so that the Deployment can go back to it
+        correct: true
+      - text: The rollout is still running, and its Pods are about to be started
+      - text: It is a spare that takes over if the other ReplicaSet fails
+      - text: It is a leftover of a failed rollout, and the Deployment cannot work until you delete it
+    explain: >-
+      Every version of the Pod template has its own ReplicaSet. After a rollout the old one is kept with 0 Pods:
+      it is the stored revision that `kubectl rollout undo` returns to. It costs nothing and should be left alone.
+
+  - id: task-scale-and-update
+    difficulty: 3
+    type: task
+    prompt: |
+      In the namespace `exam-ship`, a Deployment named `exam-api` runs **2** Pods of `nginx:1.27-alpine`.
+      Its container is named `nginx`.
+
+      Change this Deployment so that:
+
+      - it runs **4** Pods
+      - all of them use the image `nginx:1.28-alpine`
+
+      Change the existing Deployment. Do not delete it and create a new one.
+    setup: |
+      mkdir -p ~/.zero-to-hero/tmp
+      kubectl create namespace exam-ship >/dev/null 2>&1 || true
+      kubectl delete deployment exam-api -n exam-ship --ignore-not-found >/dev/null 2>&1 || true
+      kubectl create deployment exam-api -n exam-ship --image=nginx:1.27-alpine --replicas=2 >/dev/null
+      kubectl get deployment exam-api -n exam-ship -o jsonpath='{.metadata.uid}' > ~/.zero-to-hero/tmp/exam-api.uid
+    check: |
+      [ "$(kubectl get deployment exam-api -n exam-ship -o jsonpath='{.metadata.uid}' 2>/dev/null)" = "$(cat ~/.zero-to-hero/tmp/exam-api.uid)" ]
+      [ "$(kubectl get deployment exam-api -n exam-ship -o jsonpath='{.spec.replicas}')" = 4 ]
+      [ "$(kubectl get deployment exam-api -n exam-ship -o jsonpath='{.spec.template.spec.containers[0].image}')" = nginx:1.28-alpine ]
+      kubectl rollout status deployment/exam-api -n exam-ship --timeout=5s
+      [ "$(kubectl get deployment exam-api -n exam-ship -o jsonpath='{.status.readyReplicas}')" = 4 ]
+    wait: 120
+    solution: |
+      kubectl scale deployment exam-api -n exam-ship --replicas=4
+      kubectl set image deployment/exam-api -n exam-ship nginx=nginx:1.28-alpine
+    hint: "Two changes, two commands: one changes the number of Pods, the other the image of the container `nginx`. Both need `-n exam-ship`."
+    explain: >-
+      `kubectl scale` changes the number of Pods, and `kubectl set image` starts a rolling update to the new image.
+      Both act on the Deployment that exists, so it keeps its history and is never without Pods.
+      Deleting and re-creating it would have meant downtime.
+
+  - id: surge-and-unavailable
+    difficulty: 3
+    type: choice
+    prompt: |
+      A Deployment has these settings:
+
+      ```yaml
+      replicas: 4
+      strategy:
+        rollingUpdate:
+          maxSurge: 1
+          maxUnavailable: 0
+      ```
+
+      What is true while it rolls out a new image?
+    options:
+      - text: There are never more than 5 Pods, and never fewer than 4 ready Pods
+        correct: true
+      - text: There are never more than 4 Pods, and sometimes only 3 ready Pods
+      - text: All 4 old Pods are stopped first, then 4 new Pods are started
+      - text: Four new Pods are started at once, then the 4 old Pods are stopped together
+    explain: >-
+      `maxSurge: 1` allows one Pod more than `replicas` (5 in total), and `maxUnavailable: 0` forbids having fewer
+      than 4 ready Pods. So the Deployment adds one new Pod, waits until it is ready, removes one old Pod, and repeats.
+
+  # ---------------------------------------------------------------- advanced
+  - id: read-a-diff
+    difficulty: 4
+    type: choice
+    prompt: |
+      You applied `web.yaml` last week. Today you run:
+
+      ```text
+      $ kubectl diff -f web.yaml
+      ...
+      -  replicas: 6
+      +  replicas: 2
+      ```
+
+      What does this tell you?
+    options:
+      - text: The Deployment now has 6 replicas, and applying the file would bring it down to 2. So far nothing has changed
+        correct: true
+      - text: The file asks for 6 replicas and the cluster runs 2, so applying the file would add 4 Pods
+      - text: The command has just scaled the Deployment from 6 replicas down to 2
+      - text: The file is not valid, because it contains two different values for `replicas`
+    explain: >-
+      `kubectl diff` only compares. Lines with `-` show the cluster as it is, lines with `+` show what an apply
+      would make of it. Here somebody scaled the Deployment to 6 with a command, and the file still says 2:
+      the next `kubectl apply -f web.yaml` would remove 4 Pods.
+
+  - id: what-starts-a-rollout
+    difficulty: 4
+    type: multi
+    prompt: |
+      Which of these actions start a **rollout** of a Deployment, that is, create a new ReplicaSet and replace the Pods?
+      Select **all** that apply.
+    options:
+      - text: Changing the image of a container in the template
+        correct: true
+      - text: Adding an environment variable to a container in the template
+        correct: true
+      - text: Running `kubectl rollout restart` on the Deployment
+        correct: true
+      - text: Changing `replicas` from 3 to 5
+      - text: Changing `maxSurge` from 1 to 2
+    explain: >-
+      A rollout starts when the **Pod template** changes. The image and the environment variables are part of the
+      template, and `rollout restart` writes a timestamp into the template's annotations. `replicas` and the
+      update strategy are outside the template: changing them never replaces existing Pods.
+
+  - id: task-stuck-rollout
+    difficulty: 4
+    type: task
+    prompt: |
+      In the namespace `exam-rescue`, the Deployment `exam-site` ran well with 3 Pods.
+      A moment ago somebody updated it, and since then the rollout does not finish.
+
+      Find out what is wrong. Then bring the Deployment back to the version it ran **before** that update:
+
+      - the rollout is complete, with 3 ready Pods
+      - the Pods use the image they used before the update
+      - it is still the same Deployment (do not delete it)
+    setup: |
+      mkdir -p ~/.zero-to-hero/tmp
+      kubectl create namespace exam-rescue >/dev/null 2>&1 || true
+      kubectl delete deployment exam-site -n exam-rescue --ignore-not-found >/dev/null 2>&1 || true
+      kubectl create deployment exam-site -n exam-rescue --image=nginx:1.27-alpine --replicas=3 >/dev/null
+      kubectl get deployment exam-site -n exam-rescue -o jsonpath='{.metadata.uid}' > ~/.zero-to-hero/tmp/exam-site.uid
+      kubectl rollout status deployment/exam-site -n exam-rescue --timeout=75s >/dev/null 2>&1 || true
+      kubectl set image deployment/exam-site -n exam-rescue nginx=nginx:1.99-doesnotexist >/dev/null
+    check: |
+      [ "$(kubectl get deployment exam-site -n exam-rescue -o jsonpath='{.metadata.uid}' 2>/dev/null)" = "$(cat ~/.zero-to-hero/tmp/exam-site.uid)" ]
+      [ "$(kubectl get deployment exam-site -n exam-rescue -o jsonpath='{.spec.template.spec.containers[0].image}')" = nginx:1.27-alpine ]
+      [ "$(kubectl get deployment exam-site -n exam-rescue -o jsonpath='{.spec.replicas}')" = 3 ]
+      kubectl rollout status deployment/exam-site -n exam-rescue --timeout=5s
+      [ "$(kubectl get deployment exam-site -n exam-rescue -o jsonpath='{.status.readyReplicas}')" = 3 ]
+    wait: 90
+    solution: |
+      kubectl rollout undo deployment/exam-site -n exam-rescue
+    hint: "Look at the Pods in the namespace: one of them is not `Running`, and `kubectl describe pod` tells you why. You do not need to know the old image by heart: the Deployment remembers its previous version."
+    explain: >-
+      `kubectl get pods -n exam-rescue` shows three old Pods `Running` and one new Pod in `ImagePullBackOff`:
+      the update asked for an image tag that does not exist, so the rollout stalled, safely.
+      `kubectl rollout undo deployment/exam-site -n exam-rescue` returns to the previous revision.
+      Setting the old image again with `kubectl set image` has the same result.
+
+  - id: failed-rollout-state
+    difficulty: 4
+    type: choice
+    prompt: |
+      A Deployment has `replicas: 4`, `maxSurge: 1` and `maxUnavailable: 0`. All 4 Pods are ready.
+      You change its image to a tag that does not exist, and nobody touches it for five minutes.
+
+      What does it look like then?
+    options:
+      - text: 4 old Pods are running, and 1 new Pod is stuck in `ImagePullBackOff`
+        correct: true
+      - text: 3 old Pods are running, and 2 new Pods are stuck in `ImagePullBackOff`
+      - text: No old Pod is left, and 4 new Pods are stuck in `ImagePullBackOff`
+      - text: 4 old Pods are running, and no new Pod exists, because the Deployment went back by itself
+    explain: >-
+      `maxSurge: 1` lets the Deployment create one new Pod. That Pod never becomes ready, and `maxUnavailable: 0`
+      forbids removing an old Pod before it does, so the rollout waits with 4 old Pods serving. A Deployment
+      never goes back on its own: that needs `kubectl rollout undo`. Three old and two new Pods is what the
+      default settings (25% and 25%) would give.
+
+  - id: task-broken-manifest
+    difficulty: 4
+    type: task
+    prompt: |
+      A colleague left you the file `~/exam-cache.yaml`. It should create a Deployment named `exam-cache`
+      in the namespace `exam-fix` (the file already names the namespace), with **2** running Pods.
+
+      It does not work. Find out what is wrong with the file, **correct the file**, and apply it.
+
+      Required result: the Deployment `exam-cache` exists in `exam-fix` and has 2 ready Pods of `nginx:1.27-alpine`.
+
+      To edit the file, use the Files button or any editor.
+    setup: |
+      kubectl create namespace exam-fix >/dev/null 2>&1 || true
+      kubectl delete deployment exam-cache -n exam-fix --ignore-not-found >/dev/null 2>&1 || true
+      cat > ~/exam-cache.yaml <<'EOF'
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: exam-cache
+        namespace: exam-fix
+      spec:
+        replicas: 0
+        selector:
+          matchLabels:
+            app: exam-cache
+        template:
+          metadata:
+            labels:
+              app: cache
+          spec:
+            containers:
+              - name: nginx
+                image: nginx:1.27-alpine
+      EOF
+    check: |
+      [ "$(kubectl get deployment exam-cache -n exam-fix -o jsonpath='{.spec.replicas}' 2>/dev/null)" = 2 ]
+      [ "$(kubectl get deployment exam-cache -n exam-fix -o jsonpath='{.spec.template.spec.containers[0].image}')" = nginx:1.27-alpine ]
+      [ "$(kubectl get deployment exam-cache -n exam-fix -o jsonpath='{.status.readyReplicas}')" = 2 ]
+      grep -Eq '^ *replicas: *2 *$' ~/exam-cache.yaml
+      kubectl apply --dry-run=server -f ~/exam-cache.yaml >/dev/null 2>&1
+    wait: 90
+    solution: |
+      sed -i -e 's/app: cache/app: exam-cache/' -e 's/replicas: 0/replicas: 2/' ~/exam-cache.yaml
+      kubectl apply -f ~/exam-cache.yaml
+    hint: "Try `kubectl apply -f ~/exam-cache.yaml` and read the end of the error message. When the file is accepted, look at `kubectl get deployment -n exam-fix`: is the number of Pods what the task asks for?"
+    explain: >-
+      The file had two mistakes. The loud one: the selector asks for `app: exam-cache`, but the template labels
+      its Pods `app: cache`, so the cluster refuses the file ("selector does not match template labels").
+      The quiet one: `replicas: 0` is valid, so the corrected file is accepted, but it creates no Pods.
+      Make the two labels equal, set `replicas: 2`, and apply.
+
+  # ---------------------------------------------------------------- expert
+  - id: undo-to-revision-fill
+    difficulty: 5
+    type: fill
+    prompt: |
+      `kubectl rollout history deployment/web` lists the revisions 1, 2 and 3.
+
+      Type the command that brings the Deployment `web` back to revision **1**.
+    accept:
+      - '(kubectl|k) rollout undo (deployments?(\.apps)?|deploy)[ /]web --to-revision[= ]1'
+      - '(kubectl|k) rollout undo --to-revision[= ]1 (deployments?(\.apps)?|deploy)[ /]web'
+    answer: kubectl rollout undo deployment/web --to-revision=1
+    explain: >-
+      Without an option, `rollout undo` returns to the previous revision (here 2). `--to-revision` names the
+      revision you want. The template of revision 1 then becomes the newest revision, number 4.
+
+  - id: label-removed
+    difficulty: 5
+    type: choice
+    prompt: |
+      A Deployment named `web` (selector `app=web`, `replicas: 3`) runs three Pods.
+      You remove the label `app` from one of them:
+
+      ```bash
+      kubectl label pod web-6d5f8b7c4d-x7k2p app-
+      ```
+
+      How many Pods exist a few seconds later, and who looks after them?
+    options:
+      - text: Four. The ReplicaSet keeps three that carry the label, and the changed Pod runs on by itself, as a bare Pod
+        correct: true
+      - text: Three. The ReplicaSet knows its Pods by name, so nothing changes
+      - text: Three. The ReplicaSet deletes the changed Pod and creates a new one in its place
+      - text: Two. Without its label the Pod is stopped, and the ReplicaSet no longer replaces it
+    explain: >-
+      A ReplicaSet counts the Pods that match its selector. Without the label, the Pod no longer counts, so the
+      ReplicaSet sees only 2 and creates a third. Nothing deletes the changed Pod: it keeps running, but nobody
+      looks after it any more. People use this on purpose to take a sick Pod out of a Deployment and examine it.
+
+  - id: default-strategy-arithmetic
+    difficulty: 5
+    type: choice
+    prompt: |
+      A Deployment has `replicas: 10` and the default strategy: `maxSurge: 25%` and `maxUnavailable: 25%`.
+      All 10 Pods are ready. You change the image to a tag that does not exist.
+
+      When the rollout has stalled, how many Pods are there?
+    options:
+      - text: 8 old Pods running, and 5 new Pods that cannot start
+        correct: true
+      - text: 10 old Pods running, and 3 new Pods that cannot start
+      - text: 7 old Pods running, and 5 new Pods that cannot start
+      - text: 8 old Pods running, and 2 new Pods that cannot start
+    explain: >-
+      25% of 10 is 2.5. `maxUnavailable` is rounded **down** to 2, so the Deployment may remove 2 old Pods: 8 stay.
+      `maxSurge` is rounded **up** to 3, so up to 13 Pods may exist: 13 minus 8 leaves room for 5 new Pods.
+      None of them becomes ready, so nothing more is removed. The app keeps running on 8 Pods instead of 10,
+      which is why careful teams set `maxUnavailable: 0`.
+
+  - id: task-paused-rollout
+    difficulty: 5
+    type: task
+    prompt: |
+      In the namespace `exam-freeze`, the Deployment `exam-portal` has 3 Pods.
+
+      An hour ago the team changed its image to `nginx:1.28-alpine`. The command reported success,
+      but the Pods **still run the old image**, and no new Pod was ever created.
+
+      Find out why, and get the new version rolled out:
+
+      - all 3 Pods run `nginx:1.28-alpine` and are ready
+      - it is still the same Deployment (do not delete it)
+    setup: |
+      mkdir -p ~/.zero-to-hero/tmp
+      kubectl create namespace exam-freeze >/dev/null 2>&1 || true
+      kubectl delete deployment exam-portal -n exam-freeze --ignore-not-found >/dev/null 2>&1 || true
+      kubectl create deployment exam-portal -n exam-freeze --image=nginx:1.27-alpine --replicas=3 >/dev/null
+      kubectl get deployment exam-portal -n exam-freeze -o jsonpath='{.metadata.uid}' > ~/.zero-to-hero/tmp/exam-portal.uid
+      kubectl rollout status deployment/exam-portal -n exam-freeze --timeout=75s >/dev/null 2>&1 || true
+      kubectl rollout pause deployment/exam-portal -n exam-freeze >/dev/null
+      kubectl set image deployment/exam-portal -n exam-freeze nginx=nginx:1.28-alpine >/dev/null
+    check: |
+      [ "$(kubectl get deployment exam-portal -n exam-freeze -o jsonpath='{.metadata.uid}' 2>/dev/null)" = "$(cat ~/.zero-to-hero/tmp/exam-portal.uid)" ]
+      [ "$(kubectl get deployment exam-portal -n exam-freeze -o jsonpath='{.spec.template.spec.containers[0].image}')" = nginx:1.28-alpine ]
+      [ "$(kubectl get deployment exam-portal -n exam-freeze -o jsonpath='{.status.updatedReplicas}')" = 3 ]
+      kubectl rollout status deployment/exam-portal -n exam-freeze --timeout=5s
+      [ "$(kubectl get deployment exam-portal -n exam-freeze -o jsonpath='{.status.readyReplicas}')" = 3 ]
+    wait: 120
+    solution: |
+      kubectl rollout resume deployment/exam-portal -n exam-freeze
+    hint: "The image in the Deployment is already the new one, so setting it again changes nothing. Read the `Conditions` in `kubectl describe deployment exam-portal -n exam-freeze`. Which state makes a Deployment accept changes without acting on them?"
+    explain: >-
+      The Deployment was **paused**: `kubectl describe deployment` shows `DeploymentPaused` under `Conditions`.
+      A paused Deployment stores a new template but does not roll it out, which is why no new Pod appeared.
+      `kubectl rollout resume deployment/exam-portal -n exam-freeze` releases it, and the waiting update rolls
+      out at once. Deleting Pods would not have helped: the old ReplicaSet simply creates old Pods again.

@@ -1,0 +1,19 @@
+id: k8s-04
+title: Services and Networking
+tier: Intermediate
+summary: Give a changing set of Pods one stable address, inside and outside the cluster.
+minutes: 90
+objectives:
+  - Explain why Pods need a **Service** and what its three parts are (stable IP, DNS name, label selector)
+  - Create ClusterIP, NodePort and LoadBalancer Services, with `kubectl expose` and with a manifest
+  - Call a Service by its DNS name, from the same namespace and from another one
+  - Follow the chain selector → EndpointSlices → Pods to see where traffic goes
+  - Find out why a Service does not answer, and fix it
+lessons:
+  - 01-why-services
+  - 02-clusterip
+  - 03-endpoints
+  - 04-dns
+  - 05-nodeport-loadbalancer
+  - 06-headless-externalname
+  - 07-debugging

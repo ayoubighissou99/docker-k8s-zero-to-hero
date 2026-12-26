@@ -1,0 +1,361 @@
+intro: >-
+  Four of the questions are hands-on: you solve them in the terminal and the lab checks the result.
+
+questions:
+  # ---------------------------------------------------------------- warm-up
+  - id: why-containers
+    difficulty: 1
+    type: choice
+    prompt: What is the main problem that containers solve?
+    options:
+      - text: An app that works on one computer fails on another, because the software around it is different
+        correct: true
+      - text: Programs that are too slow because the processor is old
+      - text: Computers that do not have enough disk space
+      - text: Source code that contains bugs
+    explain: >-
+      A container packs an application **together with everything it needs** (language version, libraries, settings),
+      so it behaves the same on every machine. It does not make code faster or less buggy.
+
+  - id: what-is-image
+    difficulty: 1
+    type: choice
+    prompt: What is a Docker **image**?
+    options:
+      - text: A read-only template that containers are started from
+        correct: true
+      - text: A running program with its own network address
+      - text: A screenshot of a container
+      - text: A backup of your whole computer
+    explain: >-
+      An image is a read-only package: the app's files plus a note on how to start it. It does nothing by itself.
+      A **container** is the running copy you get when you start an image.
+
+  - id: run-command
+    difficulty: 1
+    type: choice
+    prompt: Which command creates a **new** container from an image and starts it?
+    options:
+      - text: "`docker run`"
+        correct: true
+      - text: "`docker start`"
+      - text: "`docker pull`"
+      - text: "`docker ps`"
+    explain: >-
+      `docker run` = create + start. `docker start` only restarts a container that already exists,
+      `docker pull` only downloads an image, and `docker ps` only lists containers.
+
+  - id: ps-default
+    difficulty: 1
+    type: choice
+    prompt: You type `docker ps` with no options. Which containers are listed?
+    options:
+      - text: Only the containers that are running right now
+        correct: true
+      - text: All containers, running and stopped
+      - text: Only the stopped containers
+      - text: All images on the machine
+    explain: >-
+      By default `docker ps` shows running containers only. Add `-a` to include stopped ones.
+      Images are listed with `docker images`.
+
+  - id: ps-all
+    difficulty: 1
+    type: fill
+    prompt: Type the command that lists **all** containers, including the stopped ones.
+    accept:
+      - 'docker (ps|container (ls|list)) (-a|--all)'
+    answer: docker ps -a
+    explain: "`-a` (or `--all`) adds the stopped containers to the list."
+
+  # ---------------------------------------------------------------- core
+  - id: vm-vs-container
+    difficulty: 2
+    type: choice
+    prompt: What is the key technical difference between a container and a virtual machine?
+    options:
+      - text: Containers share the host's kernel; a virtual machine runs its own complete operating system
+        correct: true
+      - text: Containers are always slower to start than virtual machines
+      - text: A virtual machine can run only one application; a container can run many
+      - text: Containers need more disk space than virtual machines
+    explain: >-
+      A VM imitates a whole computer and boots a full guest operating system. A container is a fenced-off program
+      on the host that shares the host's kernel, which is why it is small and starts in a fraction of a second.
+
+  - id: client-and-engine
+    difficulty: 2
+    type: choice
+    prompt: When you type `docker run nginx`, which part actually downloads the image and starts the container?
+    options:
+      - text: The Docker engine (daemon), a service running in the background
+        correct: true
+      - text: The `docker` command itself, inside your terminal
+      - text: Docker Hub
+      - text: The nginx program
+    explain: >-
+      The `docker` command is only a remote control (the *client*). It sends your request to the **Docker engine**,
+      which does the real work. `docker version` shows both: a Client block and a Server block.
+
+  - id: twice-hello
+    difficulty: 2
+    type: choice
+    prompt: |
+      On a fresh machine you run this command **twice**:
+
+      ```bash
+      docker run hello-world
+      ```
+
+      What exists afterwards?
+    options:
+      - text: One `hello-world` image and two stopped containers
+        correct: true
+      - text: Two `hello-world` images and two running containers
+      - text: One `hello-world` image and one stopped container
+      - text: Nothing, because the containers finished
+    explain: >-
+      The image is downloaded once and reused. Every `docker run` creates a **new** container, and a container
+      that has finished is stopped, not deleted. `docker ps -a` shows both.
+
+  - id: image-container-facts
+    difficulty: 2
+    type: multi
+    prompt: Which statements are true? Select **all** that apply.
+    options:
+      - text: Many containers can be started from the same image
+        correct: true
+      - text: An image stays unchanged when a container made from it writes files
+        correct: true
+      - text: Removing a container also removes the image it came from
+      - text: A container can be started without any image
+    explain: >-
+      An image is a read-only template that can be reused for any number of containers. Each container writes to its
+      own private layer, never to the image. Removing a container leaves the image alone, and every container
+      needs an image to start from.
+
+  - id: task-run-detached
+    difficulty: 2
+    type: task
+    prompt: |
+      Start a container that fulfils all of this:
+
+      - its name is `exam-web`
+      - it uses the `nginx` image
+      - it keeps running in the background
+    setup: |
+      docker rm -f exam-web >/dev/null 2>&1 || true
+    check: |
+      [ "$(docker inspect -f '{{.State.Running}}' exam-web 2>/dev/null)" = true ]
+      docker inspect -f '{{.Config.Image}}' exam-web | grep -q '^nginx'
+    solution: |
+      docker run -d --name exam-web nginx
+    hint: "`docker run` has an option to run in the background and an option to choose the name."
+    explain: >-
+      `-d` (detached) keeps the container running in the background, `--name exam-web` sets its name,
+      and the last word is the image.
+
+  # ---------------------------------------------------------------- applied
+  - id: exited-zero
+    difficulty: 3
+    type: choice
+    prompt: "`docker ps -a` shows a container with the status `Exited (0) 2 minutes ago`. What does that tell you?"
+    options:
+      - text: Its main program ended without an error; the container still exists but is stopped
+        correct: true
+      - text: The container crashed and was deleted
+      - text: The container has been running for 0 minutes
+      - text: The container has no image
+    explain: >-
+      `Exited` means the main program is no longer running. The number is its **exit code**: 0 means success,
+      anything else signals an error. The container itself still exists until you `docker rm` it.
+
+  - id: logs-command
+    difficulty: 3
+    type: fill
+    prompt: A container named `api` runs in the background. Type the command that shows what it has printed so far.
+    accept:
+      - 'docker (container )?logs api'
+    answer: docker logs api
+    explain: >-
+      Docker records everything a container's main program prints. `docker logs <container>` shows it,
+      even after the container has stopped.
+
+  - id: empty-ps
+    difficulty: 3
+    type: choice
+    prompt: Right after `docker run hello-world` prints its greeting, `docker ps` shows an empty list. Why?
+    options:
+      - text: The program finished, so the container stopped, and `docker ps` lists only running containers
+        correct: true
+      - text: The command failed and no container was created
+      - text: Containers only appear in `docker ps` after about a minute
+      - text: "`hello-world` runs on Docker Hub, not on your machine"
+    explain: >-
+      A container lives exactly as long as its main program. `hello-world` prints a message and ends,
+      so its container is already stopped. `docker ps -a` shows it.
+
+  - id: task-start-existing
+    difficulty: 3
+    type: task
+    prompt: |
+      A container named `exam-old` exists but is **stopped**.
+
+      Bring that same container back to life. Do not create a new one.
+    setup: |
+      mkdir -p ~/.zero-to-hero/tmp
+      docker rm -f exam-old >/dev/null 2>&1 || true
+      docker run -d --name exam-old nginx >/dev/null
+      docker stop exam-old >/dev/null
+      docker inspect -f '{{.Id}}' exam-old > ~/.zero-to-hero/tmp/exam-old.id
+    check: |
+      [ "$(docker inspect -f '{{.State.Running}}' exam-old 2>/dev/null)" = true ]
+      [ "$(docker inspect -f '{{.Id}}' exam-old)" = "$(cat ~/.zero-to-hero/tmp/exam-old.id)" ]
+    solution: |
+      docker start exam-old
+    hint: "`docker run` would create a brand-new container. Which command starts one that already exists?"
+    explain: >-
+      `docker start` restarts an existing container with the same name, settings and files.
+      `docker run` always creates a new one (and here would fail, because the name is taken).
+
+  - id: files-after-rm
+    difficulty: 3
+    type: choice
+    prompt: A container created a file inside itself. You then run `docker rm` on it. What happens to that file?
+    options:
+      - text: It is deleted together with the container; the image is unchanged
+        correct: true
+      - text: It is saved into the image, so new containers will have it
+      - text: It is moved to your home folder
+      - text: It stays on Docker Hub
+    explain: >-
+      A container writes into its own private layer, which is deleted with the container.
+      The image is read-only and never changes, so a new container starts clean.
+
+  # ---------------------------------------------------------------- advanced
+  - id: stop-vs-kill
+    difficulty: 4
+    type: choice
+    prompt: How does `docker stop` differ from `docker kill`?
+    options:
+      - text: "`stop` asks the program to shut down and waits a few seconds before forcing it; `kill` ends it immediately"
+        correct: true
+      - text: "`stop` pauses the container; `kill` deletes it"
+      - text: "`stop` works on running containers; `kill` works on stopped ones"
+      - text: There is no difference; they are two names for the same command
+    explain: >-
+      `docker stop` sends a polite "please finish" signal and waits (10 seconds by default) so the program can
+      save its work, then forces it. `docker kill` ends the program at once. Neither deletes the container.
+
+  - id: remove-running
+    difficulty: 4
+    type: multi
+    prompt: |
+      `docker rm web` fails with an error saying the container is running.
+
+      Which of these would remove the container? Select **all** that apply.
+    options:
+      - text: "`docker rm -f web`"
+        correct: true
+      - text: "`docker stop web`, then `docker rm web`"
+        correct: true
+      - text: "`docker rmi web`"
+      - text: "`docker ps -a web`"
+    explain: >-
+      A running container must be stopped before it can be removed, or removed with `-f` (force), which kills it first.
+      `docker rmi` removes **images**, not containers, and `docker ps` only lists.
+
+  - id: task-remove-two
+    difficulty: 4
+    type: task
+    prompt: |
+      Three containers are running: `exam-a`, `exam-b` and `exam-c`.
+
+      Remove `exam-a` and `exam-b` completely. `exam-c` must keep running.
+    setup: |
+      docker rm -f exam-a exam-b exam-c >/dev/null 2>&1 || true
+      for n in a b c; do docker run -d --name exam-$n nginx >/dev/null; done
+    check: |
+      ! docker inspect exam-a >/dev/null 2>&1
+      ! docker inspect exam-b >/dev/null 2>&1
+      [ "$(docker inspect -f '{{.State.Running}}' exam-c 2>/dev/null)" = true ]
+    solution: |
+      docker rm -f exam-a exam-b
+    hint: Most docker commands accept several container names at once.
+    explain: >-
+      `docker rm -f exam-a exam-b` removes both in one go. Stopping them first and then running `docker rm`
+      works just as well.
+
+  - id: ctrl-c-foreground
+    difficulty: 4
+    type: choice
+    prompt: |
+      You run a web server **without** `-d`:
+
+      ```bash
+      docker run --name site nginx
+      ```
+
+      The terminal fills with nginx's output. You press **Ctrl+C**. What is true afterwards?
+    options:
+      - text: The container `site` is stopped but still exists; `docker ps -a` lists it
+        correct: true
+      - text: The container `site` keeps running in the background
+      - text: The container `site` has been deleted
+      - text: The `nginx` image has been deleted
+    explain: >-
+      Without `-d` your terminal is attached to the container, so Ctrl+C reaches nginx and ends it.
+      The container then stops, like any container whose main program ends. It is not removed:
+      that would need `docker rm` (or the `--rm` option you will meet in Level 2).
+
+  # ---------------------------------------------------------------- expert
+  - id: why-linux-vm
+    difficulty: 5
+    type: choice
+    prompt: On a Mac or a Windows PC, Docker quietly runs a small Linux virtual machine. Why is that necessary?
+    options:
+      - text: Containers share the host's kernel, and Linux containers need a Linux kernel
+        correct: true
+      - text: Containers are too slow without a virtual machine
+      - text: Docker Hub only accepts downloads from Linux machines
+      - text: The `docker` command cannot run on macOS or Windows
+    explain: >-
+      A container has no operating system core of its own: it uses the host's kernel. Almost all images are built
+      for the Linux kernel, so on other systems Docker provides one inside a lightweight VM. The `docker` command
+      itself runs natively and simply talks to the engine inside that VM.
+
+  - id: rm-force-fill
+    difficulty: 5
+    type: fill
+    prompt: Type **one** command that removes the running container named `cache` in a single step.
+    accept:
+      - 'docker (container )?rm (-f|--force) cache'
+      - 'docker (container )?rm cache (-f|--force)'
+    answer: docker rm -f cache
+    explain: "`-f` (force) kills the running container and then removes it, in one command."
+
+  - id: task-mystery
+    difficulty: 5
+    type: task
+    prompt: |
+      A container named `exam-mystery` started, printed a few lines and then stopped by itself.
+
+      One of those lines contained a **secret word**. Find it, and save the word in the file `~/secret.txt`.
+    setup: |
+      mkdir -p ~/.zero-to-hero/tmp
+      rm -f ~/secret.txt
+      docker rm -f exam-mystery >/dev/null 2>&1 || true
+      word="zth$(head -c 4 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+      echo "$word" > ~/.zero-to-hero/tmp/mystery.word
+      docker run --name exam-mystery alpine sh -c "echo 'starting up...'; echo 'the secret word is: $word'; echo 'shutting down'; exit 3" >/dev/null 2>&1 || true
+    check: |
+      grep -q "$(cat ~/.zero-to-hero/tmp/mystery.word)" ~/secret.txt
+    solution: |
+      docker logs exam-mystery | sed -n 's/.*secret word is: //p' > ~/secret.txt
+    hint: >-
+      The container is stopped, so `docker ps` will not show it. Which command shows what a container printed?
+      To write a word into a file: `echo theword > ~/secret.txt`.
+    explain: >-
+      `docker logs exam-mystery` shows everything the container printed, even though it has stopped
+      (`docker ps -a` shows it as `Exited (3)`: a non-zero exit code, so its program reported an error).
+      Reading the logs of a stopped container is the first step of almost every investigation.

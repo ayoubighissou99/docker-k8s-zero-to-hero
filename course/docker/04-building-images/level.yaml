@@ -1,0 +1,19 @@
+id: docker-04
+title: Building Your Own Images
+tier: Intermediate
+summary: Write a Dockerfile, build it, and understand what each line turns into.
+minutes: 90
+objectives:
+  - Explain why images are built from a **Dockerfile** and not made by hand
+  - Write a Dockerfile with `FROM`, `COPY`, `RUN`, `WORKDIR`, `ENV`, `EXPOSE`, `CMD` and `ENTRYPOINT`
+  - Build and tag images with `docker build`, and control what the build can see with `.dockerignore`
+  - Order instructions so that the **build cache** keeps rebuilds fast
+  - Pass **build arguments** and release numbered versions of an image
+lessons:
+  - 01-why-build
+  - 02-first-dockerfile
+  - 03-build-context
+  - 04-core-instructions
+  - 05-layers-and-cache
+  - 06-cmd-and-entrypoint
+  - 07-arguments-and-versions

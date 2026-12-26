@@ -1,0 +1,19 @@
+id: k8s-01
+title: Your First Cluster
+tier: Beginner
+summary: Why Kubernetes exists, what a cluster is made of, and your first commands against a real one.
+minutes: 60
+objectives:
+  - Explain what problems Kubernetes solves and what **desired state** means
+  - Name the parts of a cluster and say what each one does
+  - Inspect a cluster and its nodes with `kubectl`
+  - Run, inspect and delete your first **Pod**
+  - Keep objects apart with **namespaces**, and find help without leaving the terminal
+lessons:
+  - 01-why-kubernetes
+  - 02-cluster-anatomy
+  - 03-meet-your-cluster
+  - 04-first-pod
+  - 05-inspect-a-pod
+  - 06-namespaces
+  - 07-finding-your-way

@@ -1,0 +1,767 @@
+intro: >-
+  This is the final exam of the course. Six of the questions are hands-on. Each of them gives you
+  something broken and little else: find the cause with the method, fix it, and prove that it works.
+  Every task has its own namespace.
+
+questions:
+  # ---------------------------------------------------------------- warm-up
+  - id: method-first
+    difficulty: 1
+    type: choice
+    prompt: >-
+      A colleague tells you: *"the shop does not answer"*. You know nothing else yet.
+      According to the troubleshooting method, what do you do first?
+    options:
+      - text: Get an overview with `kubectl get`, to see which object is unhealthy
+        correct: true
+      - text: Delete the Pods, so that the Deployment creates fresh ones
+      - text: Open a shell in a container with `kubectl exec`, to look around inside
+      - text: Apply all the manifests again, in case somebody changed something
+    explain: >-
+      The method starts from the symptom and looks before it changes anything: `get`, then `describe`, `logs`,
+      `events`, and only then a look from inside. Deleting Pods or applying files again may hide the problem for
+      a while, but it destroys the evidence and does not tell you the cause.
+
+  - id: logs-previous
+    difficulty: 1
+    type: choice
+    prompt: A container crashed and was restarted a moment ago. What does `kubectl logs POD --previous` print?
+    options:
+      - text: The output of the previous run of the container, the one that crashed
+        correct: true
+      - text: The output of the Pod that existed before this Pod was created
+      - text: The Events of the Pod, oldest first
+      - text: The output of the container, but only the lines you have not seen yet
+    explain: >-
+      After a crash the kubelet starts the container again, and plain `kubectl logs` shows the new run, which may
+      have printed nothing yet. `--previous` shows what the run before it printed, usually including the error
+      that ended it. Events are a different thing: you read them with `describe` or `kubectl events`.
+
+  - id: helm-release
+    difficulty: 1
+    type: choice
+    prompt: In Helm, what is a **release**?
+    options:
+      - text: One installed copy of a chart in the cluster, with its own name and history
+        correct: true
+      - text: A folder of templates and default values, ready to be shared
+      - text: A file with settings that fill the blanks of a chart
+      - text: A new version of the `helm` program, with new features
+    explain: >-
+      A chart is the package (templates plus default values), values are the settings that fill its blanks, and a
+      release is what you get when you install a chart: named, and with numbered revisions. One chart can be
+      installed many times, as many releases.
+
+  - id: apply-kustomize
+    difficulty: 1
+    type: fill
+    prompt: Type the command that builds the Kustomize folder `overlays/prod` and applies the result to the cluster.
+    accept:
+      - '(kubectl|k) apply -k (\./)?overlays/prod/?'
+      - '(kubectl|k) apply --kustomize[= ](\./)?overlays/prod/?'
+    answer: kubectl apply -k overlays/prod
+    explain: >-
+      `-k` (or `--kustomize`) tells `kubectl apply` to build the folder with Kustomize first and then apply what
+      comes out. `kubectl kustomize overlays/prod` only prints the result, and `-f` would treat the files as
+      ordinary manifests.
+
+  - id: bluegreen-switch
+    difficulty: 1
+    type: choice
+    prompt: In a blue/green release built with plain Kubernetes objects, how do you move the traffic from blue to green?
+    options:
+      - text: Change the selector of the Service, so that it matches the green Pods
+        correct: true
+      - text: Delete the blue Deployment and wait until the green Pods take over
+      - text: Change the image of the blue Deployment to the new version
+      - text: Give the green Deployment the name of the blue one
+    explain: >-
+      Blue and green run side by side, and the Service decides who gets the traffic through its label selector.
+      Changing the selector moves all traffic at once, and changing it back is the rollback. Changing the image
+      of the blue Deployment would be an ordinary rolling update.
+
+  # ---------------------------------------------------------------- core
+  - id: failed-scheduling-causes
+    difficulty: 2
+    type: multi
+    prompt: >-
+      A Pod is `Pending`, and `kubectl describe pod` shows a `FailedScheduling` event: no node accepted the Pod.
+      Which of these can be the cause? Select **all** that apply.
+    options:
+      - text: The Pod requests more CPU than any node has free
+        correct: true
+      - text: Its `nodeSelector` asks for a label that no node carries
+        correct: true
+      - text: Every node has a taint that the Pod does not tolerate
+        correct: true
+      - text: The tag of its image does not exist
+      - text: The program in its container exits with code 1
+    explain: >-
+      The scheduler only looks for a node that fits: enough free CPU and memory for the requests, matching labels,
+      tolerated taints. A wrong image tag is noticed later, when the chosen node tries to pull the image
+      (`ImagePullBackOff`), and a program that exits is noticed later still (`CrashLoopBackOff`).
+
+  - id: ephemeral-container
+    difficulty: 2
+    type: choice
+    prompt: What does `kubectl debug -it POD --image=busybox:1.36` do to a Pod that is running?
+    options:
+      - text: It adds a temporary container to the Pod; the existing containers keep running
+        correct: true
+      - text: It restarts the Pod with the busybox image in place of its own image
+      - text: It opens a shell in the first container of the Pod, like `kubectl exec`
+      - text: It starts a separate Pod on another node to test the first one from outside
+    explain: >-
+      `kubectl debug` adds an **ephemeral container** to the existing Pod. It brings its own image, so it works
+      even when the app's image has no shell, and it shares the Pod's network. `kubectl exec` can only start
+      programs that exist inside the app's own container.
+
+  - id: helm-facts
+    difficulty: 2
+    type: multi
+    prompt: Which statements about Helm are true? Select **all** that apply.
+    options:
+      - text: "`helm template` fills in the templates on your machine and sends nothing to the cluster"
+        correct: true
+      - text: "Every `helm upgrade` adds a new revision to the history of the release"
+        correct: true
+      - text: "`helm rollback` deletes the revisions that came after the one you return to"
+      - text: One chart can be installed only once in a cluster
+    explain: >-
+      `helm template` only renders. Every change to a release (upgrade or rollback) is recorded as a new
+      revision: a rollback to revision 1 becomes the newest revision and deletes nothing. And a chart is a
+      package: you can install it as many releases as you like, each with its own name and values.
+
+  - id: canary-share
+    difficulty: 2
+    type: choice
+    prompt: >-
+      A Service selects `app: shop`. The Deployment `shop-stable` runs 4 Pods of version 1, and `shop-canary`
+      runs 1 Pod of version 2. All five Pods carry the label `app: shop` and are ready.
+      About which share of the requests reaches version 2?
+    options:
+      - text: About 20%
+        correct: true
+      - text: About 25%
+      - text: About 50%, because there are two Deployments
+      - text: None, until the selector of the Service is changed
+    explain: >-
+      A Service spreads requests evenly over all ready Pods that match its selector, whatever Deployment they
+      belong to. One Pod out of five gets about one request in five: 20%. (25% would be 1 canary Pod beside 3
+      stable ones.)
+
+  - id: task-no-endpoints
+    difficulty: 2
+    type: task
+    prompt: |
+      In the namespace `exam-front`, the Deployment `exam-web` runs two healthy Pods. But every request to the Service `exam-web` fails: nobody answers.
+
+      Find the cause and fix it. Afterwards a request to `http://exam-web.exam-front` from inside the cluster must be answered by the two Pods of the Deployment.
+    setup: |
+      kubectl delete namespace exam-front --ignore-not-found >/dev/null 2>&1
+      kubectl create namespace exam-front >/dev/null
+      kubectl apply -n exam-front -f - >/dev/null <<'EOF'
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: exam-web
+      spec:
+        replicas: 2
+        selector:
+          matchLabels:
+            app: exam-web
+        template:
+          metadata:
+            labels:
+              app: exam-web
+          spec:
+            containers:
+              - name: web
+                image: traefik/whoami
+                ports:
+                  - containerPort: 80
+      ---
+      apiVersion: v1
+      kind: Service
+      metadata:
+        name: exam-web
+      spec:
+        selector:
+          app: exam-webapp
+        ports:
+          - port: 80
+            targetPort: 80
+      EOF
+    check: |
+      [ "$(kubectl get deploy exam-web -n exam-front -o jsonpath='{.status.readyReplicas}')" = 2 ]
+      [ "$(kubectl get endpointslices -n exam-front -l kubernetes.io/service-name=exam-web -o jsonpath='{.items[*].endpoints[*].addresses[*]}' | wc -w)" -eq 2 ]
+      kubectl run probe-$RANDOM -n exam-front --rm -i --restart=Never --image=busybox:1.36 --quiet -- wget -qO- -T 3 http://exam-web | grep -q '^Hostname: exam-web-'
+    wait: 90
+    solution: |
+      kubectl patch service exam-web -n exam-front -p '{"spec":{"selector":{"app":"exam-web"}}}'
+    hint: "The Pods are fine. What connects a Service to its Pods? Compare `kubectl describe service exam-web -n exam-front` with `kubectl get pods -n exam-front --show-labels`."
+    explain: >-
+      `kubectl get endpointslices -n exam-front` shows that the Service has no endpoints. Its selector is
+      `app: exam-webapp`, but the Pods carry `app: exam-web`: nothing matches, so there is nobody to send
+      requests to. Correcting the selector of the Service (with `kubectl patch`, `kubectl edit` or
+      `kubectl set selector`) fills the endpoints at once.
+
+  # ---------------------------------------------------------------- applied
+  - id: oomkilled-reading
+    difficulty: 3
+    type: choice
+    prompt: |
+      A Pod is restarted again and again. `kubectl describe pod` shows this for its container:
+
+      ```text
+      State:          Waiting
+        Reason:       CrashLoopBackOff
+      Last State:     Terminated
+        Reason:       OOMKilled
+        Exit Code:    137
+      Restart Count:  6
+      Limits:
+        memory:  64Mi
+      ```
+
+      What is happening, and what is a sensible fix?
+    options:
+      - text: The container uses more memory than its 64Mi limit and is killed; raise the limit, or make the program use less
+        correct: true
+      - text: The node has no memory left, so the Pod cannot be scheduled; add a node
+      - text: The image cannot be pulled; correct the image name
+      - text: The liveness probe fails; give the probe more time
+    explain: >-
+      `OOMKilled` with exit code 137 means that the kernel killed the container because it went over its memory
+      **limit**. `CrashLoopBackOff` is only the waiting between restarts; the real reason is in `Last State`.
+      A Pod that cannot be scheduled would be `Pending`, and a failing liveness probe would show
+      `Liveness probe failed` in the Events.
+
+  - id: helm-rollback-fill
+    difficulty: 3
+    type: fill
+    prompt: >-
+      The Helm release `shop` (in the current namespace) is at revision 4 and misbehaves. Revision 3 was fine.
+      Type the command that returns the release to revision 3.
+    accept:
+      - 'helm rollback shop 3'
+    answer: helm rollback shop 3
+    explain: >-
+      `helm rollback RELEASE REVISION` applies the manifests of an earlier revision again. The history is not
+      shortened: the rollback becomes revision 5, with the content of revision 3. `helm history shop` shows the
+      revision numbers.
+
+  - id: kustomize-predict
+    difficulty: 3
+    type: choice
+    prompt: |
+      The folder `base` contains a Deployment named `web` with 1 replica. An overlay has this `kustomization.yaml`:
+
+      ```yaml
+      resources:
+        - ../../base
+      namespace: shop-test
+      namePrefix: test-
+      replicas:
+        - name: web
+          count: 2
+      ```
+
+      What does `kubectl apply -k` on the overlay folder create?
+    options:
+      - text: A Deployment `test-web` with 2 replicas in the namespace `shop-test`
+        correct: true
+      - text: A Deployment `web` with 2 replicas in the namespace `shop-test`
+      - text: A Deployment `test-web` with 1 replica, because the value of the base wins
+      - text: Nothing new; it rewrites the files in `base`, which must then be applied
+    explain: >-
+      Kustomize reads the base and applies every change of the overlay in memory: the prefix is added to the
+      name, the namespace is set, and the replica count is replaced. The overlay wins over the base, and the
+      files of the base are never modified.
+
+  - id: task-pending
+    difficulty: 3
+    type: task
+    prompt: |
+      In the namespace `exam-search`, the Deployment `exam-index` should run **2** Pods of `nginx:1.27-alpine`. No Pod ever starts.
+
+      Find out why, and fix it so that both Pods are running and ready. The Pods may run on any node of the cluster.
+    setup: |
+      kubectl delete namespace exam-search --ignore-not-found >/dev/null 2>&1
+      kubectl label nodes --all exam-disk- >/dev/null 2>&1 || true
+      kubectl create namespace exam-search >/dev/null
+      kubectl apply -n exam-search -f - >/dev/null <<'EOF'
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: exam-index
+      spec:
+        replicas: 2
+        selector:
+          matchLabels:
+            app: exam-index
+        template:
+          metadata:
+            labels:
+              app: exam-index
+          spec:
+            nodeSelector:
+              exam-disk: ssd
+            containers:
+              - name: index
+                image: nginx:1.27-alpine
+                resources:
+                  requests:
+                    cpu: 50m
+                    memory: 32Mi
+      EOF
+    check: |
+      [ "$(kubectl get deploy exam-index -n exam-search -o jsonpath='{.status.readyReplicas}')" = 2 ]
+      [ "$(kubectl get deploy exam-index -n exam-search -o jsonpath='{.spec.template.spec.containers[0].image}')" = nginx:1.27-alpine ]
+    wait: 90
+    solution: |
+      kubectl patch deployment exam-index -n exam-search --type=json -p '[{"op":"remove","path":"/spec/template/spec/nodeSelector"}]'
+    hint: "A Pod that is `Pending` has no container yet, so it has no logs. Who decides where a Pod runs, and where does it write down why it could not decide?"
+    explain: >-
+      `kubectl describe pod` shows a `FailedScheduling` event: the Pods' node selector matches none of the 3
+      nodes. The Pod template has `nodeSelector: {exam-disk: ssd}`, and no node carries that label. Because the
+      Pods may run anywhere, the fix is to remove the `nodeSelector` (with `kubectl edit` or a patch). Labelling
+      a node with `exam-disk=ssd` would also let them start, all on that one node.
+
+  - id: task-helm-rollback
+    difficulty: 3
+    type: task
+    prompt: |
+      The Helm release `exam-shop` lives in the namespace `exam-helm`. Its chart is in `~/exam-chart`. Revision 1 worked. Then somebody upgraded the release, and since then its rollout is stuck.
+
+      Use **Helm** to bring the release back to a working state:
+
+      - the Deployment `exam-shop` runs 2 ready Pods of `nginx:1.27-alpine`
+      - the release itself describes exactly that: its newest revision must contain this image (so do not repair the Deployment with `kubectl`)
+    setup: |
+      kubectl delete namespace exam-helm --ignore-not-found >/dev/null 2>&1
+      rm -rf ~/exam-chart
+      mkdir -p ~/exam-chart/templates
+      cat > ~/exam-chart/Chart.yaml <<'EOF'
+      apiVersion: v2
+      name: exam-chart
+      description: The shop of the final exam
+      version: 1.0.0
+      EOF
+      cat > ~/exam-chart/values.yaml <<'EOF'
+      replicaCount: 2
+      image:
+        repository: nginx
+        tag: 1.27-alpine
+      EOF
+      cat > ~/exam-chart/templates/deployment.yaml <<'EOF'
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: {{ .Release.Name }}
+      spec:
+        replicas: {{ .Values.replicaCount }}
+        selector:
+          matchLabels:
+            app: {{ .Release.Name }}
+        template:
+          metadata:
+            labels:
+              app: {{ .Release.Name }}
+          spec:
+            containers:
+              - name: web
+                image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+                ports:
+                  - containerPort: 80
+      EOF
+      kubectl create namespace exam-helm >/dev/null
+      helm install exam-shop ~/exam-chart -n exam-helm >/dev/null 2>&1
+      helm upgrade exam-shop ~/exam-chart -n exam-helm --set image.tag=1.72-alpine >/dev/null 2>&1
+    check: |
+      [ "$(kubectl get deploy exam-shop -n exam-helm -o jsonpath='{.spec.template.spec.containers[0].image}')" = nginx:1.27-alpine ]
+      [ "$(kubectl get deploy exam-shop -n exam-helm -o jsonpath='{.status.readyReplicas}')" = 2 ]
+      [ "$(kubectl get deploy exam-shop -n exam-helm -o jsonpath='{.status.updatedReplicas}')" = 2 ]
+      helm get manifest exam-shop -n exam-helm | grep -q 'image: "nginx:1.27-alpine"'
+      [ "$(helm history exam-shop -n exam-helm -o json | jq 'length')" -ge 3 ]
+    wait: 90
+    solution: |
+      helm history exam-shop -n exam-helm
+      helm rollback exam-shop 1 -n exam-helm
+    hint: "Helm commands need the namespace too: `-n exam-helm`. Which command lists the revisions of a release, and which one returns to an earlier revision?"
+    explain: >-
+      `helm history exam-shop -n exam-helm` shows two revisions, and `kubectl get pods -n exam-helm` shows why
+      the second one is stuck: `ImagePullBackOff`, because the upgrade set the image tag to `1.72-alpine`
+      instead of `1.27-alpine`. `helm rollback exam-shop 1 -n exam-helm` applies revision 1 again, as revision 3.
+      An upgrade with `--set image.tag=1.27-alpine` is just as good. Editing the Deployment with `kubectl` would
+      leave the release itself describing the broken tag.
+
+  # ---------------------------------------------------------------- advanced
+  - id: debug-target
+    difficulty: 4
+    type: choice
+    prompt: |
+      ```bash
+      kubectl debug -it api --image=busybox:1.36 --target=app
+      ```
+
+      The Pod `api` has one container, named `app`. What does `--target=app` add to this command?
+    options:
+      - text: The new container can see the processes of the container `app`, so tools such as `ps` show them
+        correct: true
+      - text: The new container can reach the app on `localhost`, which is impossible without it
+      - text: The command runs inside the container `app` and not in a new container
+      - text: The new container replaces the container `app` until you leave the shell
+    explain: >-
+      All containers of a Pod share its network, so `localhost` works with or without `--target`. What they do
+      not share by default is the list of processes. `--target=app` puts the ephemeral container into the
+      process namespace of `app`: `ps` lists the app's processes, and `/proc/1/root` leads to its files.
+      Nothing is replaced, and the app keeps running.
+
+  - id: zero-downtime-settings
+    difficulty: 4
+    type: multi
+    prompt: >-
+      A Deployment serves live traffic. Which of these settings help a rolling update to lose **no** requests?
+      Select **all** that apply.
+    options:
+      - text: A readiness probe on the container
+        correct: true
+      - text: "`maxUnavailable: 0` in the rolling update strategy"
+        correct: true
+      - text: A `preStop` pause, so that a stopping Pod keeps answering for a few seconds
+        correct: true
+      - text: "`strategy: Recreate`"
+      - text: "`replicas: 1`, so that only one Pod must be replaced"
+    explain: >-
+      The readiness probe keeps traffic away from a new Pod until it can answer, `maxUnavailable: 0` keeps every
+      old Pod until its replacement is ready, and the `preStop` pause covers the moment in which a stopping Pod
+      is still in some endpoint lists. `Recreate` stops all old Pods before it starts new ones, and a single
+      replica leaves nobody to answer while it is replaced.
+
+  - id: helm-set-forgotten
+    difficulty: 4
+    type: choice
+    prompt: |
+      The `values.yaml` of a chart contains `replicaCount: 2`. You run:
+
+      ```bash
+      helm install shop ./shop --set replicaCount=5
+      helm upgrade shop ./shop --set image.tag=1.28-alpine
+      ```
+
+      How many replicas does the release ask for after the second command?
+    options:
+      - text: 2, because the upgrade starts again from `values.yaml` and adds only the `--set` options of this command
+        correct: true
+      - text: 5, because values given with `--set` are stored in the release and kept by every upgrade
+      - text: 7, because Helm adds the new values to the old ones
+      - text: The upgrade fails, because `replicaCount` was not given again
+    explain: >-
+      When an upgrade brings its own values, Helm takes the chart's `values.yaml` and applies only the values
+      of this command. The `replicaCount=5` of the installation is forgotten, and the app silently shrinks to
+      2 replicas. Repeat the option, add `--reuse-values`, or better: keep your settings in a values file and
+      pass it with `-f` every time.
+
+  - id: task-crashloop
+    difficulty: 4
+    type: task
+    prompt: |
+      In the namespace `exam-orders`, the Deployment `exam-orders` (2 replicas) never becomes ready: its Pods are restarted again and again.
+
+      Find the cause and fix it. Afterwards:
+
+      - both Pods are ready
+      - `http://exam-orders.exam-orders` answers from inside the cluster with a line that starts with `orders ready`
+
+      Do not change the image or the command of the container.
+    setup: |
+      kubectl delete namespace exam-orders --ignore-not-found >/dev/null 2>&1
+      kubectl create namespace exam-orders >/dev/null
+      kubectl apply -n exam-orders -f - >/dev/null <<'EOF'
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: exam-orders-settings
+      data:
+        mod: fast
+      ---
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: exam-orders
+      spec:
+        replicas: 2
+        selector:
+          matchLabels:
+            app: exam-orders
+        template:
+          metadata:
+            labels:
+              app: exam-orders
+          spec:
+            terminationGracePeriodSeconds: 5
+            containers:
+              - name: orders
+                image: busybox:1.36
+                command:
+                  - sh
+                  - -c
+                  - |
+                    echo "orders: reading the setting file /etc/orders/mode"
+                    if [ ! -f /etc/orders/mode ]; then echo "FATAL: /etc/orders/mode does not exist"; exit 1; fi
+                    mkdir -p /www
+                    echo "orders ready, mode=$(cat /etc/orders/mode)" > /www/index.html
+                    echo "orders: serving on port 8080"
+                    exec httpd -f -p 8080 -h /www
+                ports:
+                  - containerPort: 8080
+                volumeMounts:
+                  - name: settings
+                    mountPath: /etc/orders
+            volumes:
+              - name: settings
+                configMap:
+                  name: exam-orders-settings
+      ---
+      apiVersion: v1
+      kind: Service
+      metadata:
+        name: exam-orders
+      spec:
+        selector:
+          app: exam-orders
+        ports:
+          - port: 80
+            targetPort: 8080
+      EOF
+    check: |
+      [ "$(kubectl get deploy exam-orders -n exam-orders -o jsonpath='{.status.readyReplicas}')" = 2 ]
+      [ "$(kubectl get deploy exam-orders -n exam-orders -o jsonpath='{.spec.template.spec.containers[0].image}')" = busybox:1.36 ]
+      kubectl get deploy exam-orders -n exam-orders -o jsonpath='{.spec.template.spec.containers[0].command}' | grep -q 'FATAL: /etc/orders/mode does not exist'
+      kubectl run probe-$RANDOM -n exam-orders --rm -i --restart=Never --image=busybox:1.36 --quiet -- wget -qO- -T 3 http://exam-orders | grep -q '^orders ready, mode=.'
+    wait: 90
+    solution: |
+      kubectl logs deployment/exam-orders -n exam-orders --previous || true
+      kubectl patch configmap exam-orders-settings -n exam-orders -p '{"data":{"mode":"fast"}}'
+      kubectl rollout restart deployment/exam-orders -n exam-orders
+    hint: "The container does start, so it can tell you what it is missing: read the logs of the previous run. Then find out where that file is supposed to come from (`kubectl describe pod` lists the volumes)."
+    explain: >-
+      `kubectl logs deployment/exam-orders -n exam-orders --previous` ends with
+      `FATAL: /etc/orders/mode does not exist`. The folder `/etc/orders` is a volume filled from the ConfigMap
+      `exam-orders-settings`, one file per key, and the ConfigMap has a key named `mod` where the program
+      expects `mode`. Add the key `mode` to the ConfigMap, then run `kubectl rollout restart` so that fresh
+      Pods start with the corrected files at once.
+
+  - id: task-oom
+    difficulty: 4
+    type: task
+    prompt: |
+      In the namespace `exam-reports`, the Deployment `exam-report` (1 replica) never becomes ready: its container is restarted again and again.
+
+      Find the cause and fix it, so that the Pod becomes ready and stays up.
+
+      Do not change the image or the command, and do not remove any setting of the container: change a value.
+    setup: |
+      kubectl delete namespace exam-reports --ignore-not-found >/dev/null 2>&1
+      kubectl create namespace exam-reports >/dev/null
+      kubectl apply -n exam-reports -f - >/dev/null <<'EOF'
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: exam-report
+      spec:
+        replicas: 1
+        selector:
+          matchLabels:
+            app: exam-report
+        template:
+          metadata:
+            labels:
+              app: exam-report
+          spec:
+            terminationGracePeriodSeconds: 2
+            containers:
+              - name: report
+                image: python:3.12-alpine
+                command:
+                  - python
+                  - -u
+                  - -c
+                  - |
+                    print("report: loading 80 MB of sales data")
+                    data = b"x" * 80_000_000
+                    open("/tmp/ready", "w").close()
+                    print("report: ready")
+                    import time
+                    time.sleep(10**9)
+                readinessProbe:
+                  exec:
+                    command: ["test", "-f", "/tmp/ready"]
+                  periodSeconds: 2
+                resources:
+                  requests:
+                    cpu: 50m
+                    memory: 32Mi
+                  limits:
+                    memory: 48Mi
+      EOF
+    check: |
+      [ "$(kubectl get deploy exam-report -n exam-reports -o jsonpath='{.status.readyReplicas}')" = 1 ]
+      [ -n "$(kubectl get deploy exam-report -n exam-reports -o jsonpath='{.spec.template.spec.containers[0].resources.limits.memory}')" ]
+      [ "$(kubectl get deploy exam-report -n exam-reports -o jsonpath='{.spec.template.spec.containers[0].image}')" = python:3.12-alpine ]
+      kubectl get deploy exam-report -n exam-reports -o jsonpath='{.spec.template.spec.containers[0].command}' | grep -q 'loading 80 MB of sales data'
+      kubectl get deploy exam-report -n exam-reports -o jsonpath='{.spec.template.spec.containers[0].readinessProbe.exec.command}' | grep -q '/tmp/ready'
+    wait: 90
+    solution: |
+      kubectl describe pod -n exam-reports -l app=exam-report | grep -A 3 'Last State' || true
+      kubectl set resources deployment/exam-report -n exam-reports --limits=memory=160Mi
+    hint: "Look at `Last State` of the container in `kubectl describe pod`: the `Reason` and the `Exit Code` name the cause. Then compare what the program says it loads with what it is allowed to use."
+    explain: >-
+      `kubectl describe pod` shows `Last State: Terminated`, `Reason: OOMKilled`, `Exit Code: 137`, and a memory
+      limit of `48Mi`. The logs say that the program loads 80 MB of data: it can never fit. Raising the memory
+      limit above what the program needs (for example
+      `kubectl set resources deployment/exam-report -n exam-reports --limits=memory=160Mi`) lets it start and
+      become ready.
+
+  # ---------------------------------------------------------------- expert
+  - id: endpoints-but-refused
+    difficulty: 5
+    type: choice
+    prompt: |
+      The program in the Pod listens on port 80. You see:
+
+      ```text
+      $ kubectl get pods -n pay -o wide
+      NAME                  READY   STATUS    RESTARTS   IP
+      pay-6d5f7c9b8-x2k4q   1/1     Running   0          10.42.1.17
+
+      $ kubectl get endpointslices -n pay
+      NAME        ADDRESSTYPE   PORTS   ENDPOINTS
+      pay-x7k2p   IPv4          8080    10.42.1.17
+
+      $ kubectl run t -n pay --rm -i --restart=Never --image=busybox:1.36 -- wget -qO- -T 3 http://pay
+      wget: can't connect to remote host (10.43.20.9): Connection refused
+      ```
+
+      What is the most likely cause?
+    options:
+      - text: The `targetPort` of the Service is 8080, but the program listens on port 80
+        correct: true
+      - text: The selector of the Service does not match the labels of the Pod
+      - text: The readiness probe of the Pod fails
+      - text: A NetworkPolicy blocks the traffic to the Pod
+    explain: >-
+      The Service **has** an endpoint, and it is the Pod's IP: so the selector matches and the Pod is ready,
+      which rules out two options. But the endpoint's port is 8080, while the program listens on 80: nothing
+      answers on 8080, so the connection is refused. That mismatch is visible in the output, and nothing
+      there points to a NetworkPolicy. Always compare `targetPort` with the port the program really uses.
+
+  - id: debug-fill
+    difficulty: 5
+    type: fill
+    prompt: >-
+      The Pod `api` (in the current namespace) has one container, named `app`. Its image has no shell.
+      Type the command that opens an **interactive** shell in an ephemeral container from the image
+      `busybox:1.36`, which can see the processes of `app`.
+    accept:
+      - '(kubectl|k) debug (?=.*(-it|-ti|-i -t|-t -i|--stdin --tty|--tty --stdin)\b)(?=.*--image[= ]busybox:1\.36( |$))(?=.*--target[= ]app( |$))(?=(.* )?(pods?/|po/)?api( |$)).*'
+    answer: kubectl debug -it api --image=busybox:1.36 --target=app
+    explain: >-
+      `kubectl debug` adds an ephemeral container to the running Pod. `--image` chooses the toolbox, `-it`
+      gives you an interactive shell in it, and `--target=app` lets it see the processes of the container
+      `app`. `kubectl exec` cannot help here: it can only start programs that exist in the app's own image.
+
+  - id: prestop-why
+    difficulty: 5
+    type: choice
+    prompt: >-
+      During a rolling update a Pod is told to stop. Its `preStop` hook sleeps for 5 seconds before the program
+      receives SIGTERM. The program itself would shut down cleanly in well under a second. Why does the pause
+      still prevent failed requests?
+    options:
+      - text: The Pod is removed from the Service's endpoints at the same time, which takes a moment; requests that still arrive are answered
+        correct: true
+      - text: The pause gives the new Pod the time it needs to pass its readiness probe and join the Service
+      - text: Without a pause, Kubernetes skips SIGTERM and stops the container with SIGKILL at once
+      - text: The pause makes the readiness probe of the old Pod fail, and only a failed probe stops the traffic
+    explain: >-
+      When a Pod is deleted, two things start together: the kubelet begins the shutdown, and the Pod is taken
+      out of the endpoints, which every node must then learn. For a short moment some nodes still send traffic
+      to a Pod that is already stopping. The `preStop` pause keeps the program serving during that moment. The
+      new Pod was ready before the old one was told to stop (`maxUnavailable: 0`), and SIGKILL only comes when
+      `terminationGracePeriodSeconds` runs out.
+
+  - id: task-capstone
+    difficulty: 5
+    type: task
+    prompt: |
+      The web shop in the namespace `exam-shop` is down. It consists of the Deployment `exam-web` (3 replicas, it should run `nginx:1.27-alpine`) and the Service `exam-web` (port 80).
+
+      **More than one thing is wrong.** Repair the shop:
+
+      - all 3 Pods of `exam-web` are ready
+      - a request to `http://exam-web.exam-shop` from inside the cluster returns the nginx welcome page
+      - the container still has an HTTP readiness probe
+    setup: |
+      kubectl delete namespace exam-shop --ignore-not-found >/dev/null 2>&1
+      kubectl create namespace exam-shop >/dev/null
+      kubectl apply -n exam-shop -f - >/dev/null <<'EOF'
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: exam-web
+      spec:
+        replicas: 3
+        selector:
+          matchLabels:
+            app: exam-web
+        template:
+          metadata:
+            labels:
+              app: exam-web
+          spec:
+            containers:
+              - name: web
+                image: nginx:1.27-alpnie
+                ports:
+                  - containerPort: 80
+                readinessProbe:
+                  httpGet:
+                    path: /
+                    port: 8080
+                  periodSeconds: 3
+                resources:
+                  requests:
+                    cpu: 50m
+                    memory: 32Mi
+      ---
+      apiVersion: v1
+      kind: Service
+      metadata:
+        name: exam-web
+      spec:
+        selector:
+          app: exam-web
+        ports:
+          - port: 80
+            targetPort: 8080
+      EOF
+    check: |
+      [ "$(kubectl get deploy exam-web -n exam-shop -o jsonpath='{.status.readyReplicas}')" = 3 ]
+      [ "$(kubectl get deploy exam-web -n exam-shop -o jsonpath='{.status.updatedReplicas}')" = 3 ]
+      [ "$(kubectl get deploy exam-web -n exam-shop -o jsonpath='{.spec.template.spec.containers[0].image}')" = nginx:1.27-alpine ]
+      [ -n "$(kubectl get deploy exam-web -n exam-shop -o jsonpath='{.spec.template.spec.containers[0].readinessProbe.httpGet.port}')" ]
+      kubectl run probe-$RANDOM -n exam-shop --rm -i --restart=Never --image=busybox:1.36 --quiet -- wget -qO- -T 3 http://exam-web | grep -q 'Welcome to nginx'
+    wait: 90
+    solution: |
+      kubectl set image deployment/exam-web -n exam-shop web=nginx:1.27-alpine
+      kubectl patch deployment exam-web -n exam-shop --type=json -p '[{"op":"replace","path":"/spec/template/spec/containers/0/readinessProbe/httpGet/port","value":80}]'
+      kubectl patch service exam-web -n exam-shop --type=json -p '[{"op":"replace","path":"/spec/ports/0/targetPort","value":80}]'
+    hint: "Fix one thing, then start the method again from `kubectl get`: the next problem only shows once the one before it is gone. And when the Pods are finally ready, test the Service itself."
+    explain: >-
+      Three faults, one behind the other. First `ImagePullBackOff`: the image tag is `1.27-alpnie`. With the
+      right tag the Pods are `Running` but `0/1`: the Events say `Readiness probe failed`, because the probe
+      asks port 8080 while nginx listens on 80. With the probe corrected the Pods are ready and the Service has
+      endpoints, yet a request is refused: its `targetPort` is 8080 too. Each fix reveals the next problem,
+      which is why you run the method again after every change.

@@ -1,0 +1,19 @@
+id: docker-03
+title: Images and Registries
+tier: Beginner
+summary: Where images come from, how they are named, and what is inside them.
+minutes: 70
+objectives:
+  - Read any image name and say which **registry**, **repository** and **tag** it means
+  - Explain why a tag can change, and use a **digest** to pin exact content
+  - Look at the **layers** of an image and explain why image sizes do not add up
+  - Choose a suitable image variant, and tag, remove and prune images safely
+  - Move images with a private registry (`push`, `pull`) and as files (`save`, `load`)
+lessons:
+  - 01-image-names
+  - 02-tags-and-digests
+  - 03-layers
+  - 04-choosing-an-image
+  - 05-managing-images
+  - 06-private-registry
+  - 07-save-and-load

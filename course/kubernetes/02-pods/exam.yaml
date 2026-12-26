@@ -1,0 +1,596 @@
+intro: >-
+  Six of the questions are hands-on: you solve them in the terminal and the lab checks the result.
+  Each task works in a namespace of its own, so remember the `-n` option.
+
+questions:
+  # ---------------------------------------------------------------- warm-up
+  - id: manifest-parts
+    difficulty: 1
+    type: choice
+    prompt: Which four top-level fields does almost every Kubernetes manifest have?
+    options:
+      - text: "`apiVersion`, `kind`, `metadata`, `spec`"
+        correct: true
+      - text: "`name`, `image`, `ports`, `status`"
+      - text: "`apiVersion`, `kind`, `containers`, `status`"
+      - text: "`version`, `type`, `labels`, `spec`"
+    explain: >-
+      `apiVersion` and `kind` say what type of object it is, `metadata` says which one (its name, its labels),
+      and `spec` says what you want. `status` exists too, but the cluster writes it, never you.
+      `containers` and `image` are fields *inside* the `spec` of a Pod.
+
+  - id: apply-fill
+    difficulty: 1
+    type: fill
+    prompt: >-
+      Type the command that creates the objects described in the file `web.yaml`,
+      or updates them if they already exist.
+    accept:
+      - '(kubectl|k) apply (-f ?|-f=|--filename[= ])(\./)?web\.yaml'
+    answer: kubectl apply -f web.yaml
+    explain: >-
+      `kubectl apply -f <file>` asks the cluster to match the file: it creates what is missing
+      and updates what has changed. `-f` is short for `--filename`.
+
+  - id: what-is-label
+    difficulty: 1
+    type: choice
+    prompt: What is a **label** in Kubernetes?
+    options:
+      - text: A `key=value` pair attached to an object, used to group and select objects
+        correct: true
+      - text: The unique name of an object inside its namespace
+      - text: A note for people and tools, which selectors ignore
+      - text: The version part of an image name, such as `1.27-alpine`
+    explain: >-
+      Labels are `key=value` pairs under `metadata`, made for selecting: `kubectl get pods -l app=web`.
+      A note that selectors ignore is an **annotation**. The version part of an image name is a *tag*,
+      which has nothing to do with labels.
+
+  - id: completed-status
+    difficulty: 1
+    type: choice
+    prompt: "`kubectl get pods` shows a Pod with the `STATUS` `Completed`. What does that mean?"
+    options:
+      - text: All its containers ended with exit code 0, and they will not be restarted
+        correct: true
+      - text: The Pod has finished starting and is ready to serve
+      - text: The image has been downloaded completely
+      - text: The Pod has been deleted successfully
+    explain: >-
+      `Completed` is how `kubectl` shows the phase `Succeeded`: the work is done and nothing runs any more.
+      A Pod that is up and serving shows `Running`. A deleted Pod is not listed at all.
+
+  - id: exec-command
+    difficulty: 1
+    type: choice
+    prompt: Which command runs `ls /` **inside** the container of a running Pod named `web`?
+    options:
+      - text: "`kubectl exec web -- ls /`"
+        correct: true
+      - text: "`kubectl run web -- ls /`"
+      - text: "`kubectl logs web -- ls /`"
+      - text: "`kubectl port-forward web -- ls /`"
+    explain: >-
+      `kubectl exec <pod> -- <command>` runs a command in a container that is already running.
+      `kubectl run` would try to create a *new* Pod, `logs` only prints output, and `port-forward` opens a network tunnel.
+
+  # ---------------------------------------------------------------- core
+  - id: why-declarative
+    difficulty: 2
+    type: choice
+    prompt: Why do teams prefer manifests and `kubectl apply` to imperative commands such as `kubectl run`?
+    options:
+      - text: The file is a record that can be kept in Git, reviewed, and applied again with the same result
+        correct: true
+      - text: "`kubectl apply` starts Pods faster than `kubectl run`"
+      - text: The API server refuses objects that were not created from a file
+      - text: Only Pods created from a file are restarted when they crash
+    explain: >-
+      A manifest is the desired state, written down: it can be reviewed, versioned and repeated on any cluster.
+      The cluster itself does not care how an object was created: speed, validation and restarts are exactly the same.
+
+  - id: apply-twice
+    difficulty: 2
+    type: choice
+    prompt: You run `kubectl apply -f web.yaml`, change nothing, and run the same command again. What does the second run do?
+    options:
+      - text: "Nothing: it reports `pod/web unchanged`"
+        correct: true
+      - text: It creates a second Pod with a generated name
+      - text: It fails, because a Pod named `web` already exists
+      - text: It deletes the Pod and creates it again
+    explain: >-
+      `apply` compares the file with what exists and sends only the difference. No difference, no change.
+      That is why `apply` is safe to repeat. (An "already exists" error is what a second `kubectl run web …` would give.)
+
+  - id: label-vs-annotation
+    difficulty: 2
+    type: choice
+    prompt: What is the difference between a label and an annotation?
+    options:
+      - text: Selectors such as `-l app=web` work on labels; annotations only carry information
+        correct: true
+      - text: Labels are written in the manifest; annotations can only be added with `kubectl annotate`
+      - text: Labels are for Pods; annotations are for nodes
+      - text: Labels are visible to everyone; annotations are kept secret
+    explain: >-
+      Both are `key=value` pairs under `metadata`, on any kind of object, and both can be written in the manifest
+      or added with a command. The difference is their purpose: labels are for **selecting**, annotations are notes
+      for people and tools. Neither is secret.
+
+  - id: pod-shares
+    difficulty: 2
+    type: multi
+    prompt: Two containers run in the **same Pod**. Which statements are true? Select **all** that apply.
+    options:
+      - text: They can reach each other on `localhost`
+        correct: true
+      - text: They can both mount the same `emptyDir` volume
+        correct: true
+      - text: They always run on the same node
+        correct: true
+      - text: Each one automatically sees all the files of the other
+      - text: They must use the same image
+    explain: >-
+      The containers of a Pod share the network (one IP address, one `localhost`), the volumes that both mount,
+      and the node. Each container still has its own image and its own files: they only share the folders
+      that you mount in both.
+
+  - id: task-first-manifest
+    difficulty: 2
+    type: task
+    prompt: |
+      The namespace `exam-first` has been created for you.
+
+      Write a manifest in the file `~/exam-first.yaml` (use the **Files** button or any editor), and create a Pod from it:
+
+      - namespace: `exam-first`
+      - name of the Pod: `exam-web`
+      - image: `nginx:1.27-alpine`
+      - label: `app=exam-web`
+
+      The Pod must be running.
+    setup: |
+      kubectl delete namespace exam-first --ignore-not-found >/dev/null 2>&1
+      kubectl create namespace exam-first >/dev/null
+      rm -f ~/exam-first.yaml
+    check: |
+      grep -Eq 'kind: *"?Pod' ~/exam-first.yaml
+      kubectl get pod exam-web -n exam-first -o jsonpath='{.spec.containers[0].image}' | grep -Eq '(^|/)nginx:1\.27-alpine$'
+      [ "$(kubectl get pod exam-web -n exam-first -o jsonpath='{.metadata.labels.app}')" = exam-web ]
+      [ "$(kubectl get pod exam-web -n exam-first -o jsonpath='{.status.containerStatuses[0].ready}')" = true ]
+    wait: 90
+    solution: |
+      cat > ~/exam-first.yaml <<'EOF'
+      apiVersion: v1
+      kind: Pod
+      metadata:
+        name: exam-web
+        namespace: exam-first
+        labels:
+          app: exam-web
+      spec:
+        containers:
+          - name: web
+            image: nginx:1.27-alpine
+      EOF
+      kubectl apply -f ~/exam-first.yaml
+    hint: >-
+      `kubectl run … --dry-run=client -o yaml > file` can write most of the manifest for you.
+      The namespace goes under `metadata`, or after `-n` when you apply the file.
+    explain: >-
+      The four parts again: `apiVersion: v1`, `kind: Pod`, `metadata` (name, namespace, labels) and `spec` (the containers).
+      `kubectl apply -f ~/exam-first.yaml` then asks the cluster to match the file. Without `namespace:` in the file,
+      you would add `-n exam-first` to the command.
+
+  # ---------------------------------------------------------------- applied
+  - id: selector-fill
+    difficulty: 3
+    type: fill
+    prompt: Type the command that lists only the Pods that carry the label `app=web`, in your current namespace.
+    accept:
+      - '(kubectl|k) get (pods?|po) (-l ?|-l=|--selector[= ])[''"]?app==?web[''"]?'
+      - '(kubectl|k) get (-l ?|-l=|--selector[= ])[''"]?app==?web[''"]? (pods?|po)'
+    answer: kubectl get pods -l app=web
+    explain: >-
+      `-l` (long form `--selector`) filters by label. Several conditions are separated by commas:
+      `-l app=web,env=prod` means both must match.
+
+  - id: restart-onfailure
+    difficulty: 3
+    type: choice
+    prompt: |
+      A Pod is created from a manifest that contains:
+
+      ```yaml
+      spec:
+        restartPolicy: OnFailure
+        containers:
+          - name: job
+            image: busybox:1.36
+            command: ["sh", "-c", "echo finished; exit 0"]
+      ```
+
+      What happens after the container has printed `finished`?
+    options:
+      - text: The Pod reaches the phase `Succeeded` (shown as `Completed`) and is not restarted
+        correct: true
+      - text: The container is restarted again and again, and the status becomes `CrashLoopBackOff`
+      - text: The Pod reaches the phase `Failed`, because its container has stopped
+      - text: The Pod is deleted automatically
+    explain: >-
+      `OnFailure` restarts a container only when it ends with an error. Exit code 0 is a success, so the Pod is
+      finished: `Succeeded`. The endless restarts would happen with `Always`, the default. A finished Pod is
+      never deleted by itself; it stays in the list so that you can read its logs.
+
+  - id: imagepull-where
+    difficulty: 3
+    type: choice
+    prompt: A Pod is stuck in `ImagePullBackOff`. Where do you find the reason?
+    options:
+      - text: In the Events at the end of `kubectl describe pod`
+        correct: true
+      - text: In `kubectl logs`, which shows the progress of the download
+      - text: In `kubectl logs --previous`, which shows the attempt that failed
+      - text: Inside the container, with `kubectl exec`
+    explain: >-
+      `ImagePullBackOff` means that the image could not be downloaded, so no container was ever created:
+      there is nothing to print logs and nothing to `exec` into. The kubelet reports the failed download as
+      an Event (`Failed to pull image … not found`), which `kubectl describe pod` shows.
+
+  - id: task-labels
+    difficulty: 3
+    type: task
+    prompt: |
+      The namespace `exam-labels` contains four Pods. Look at their labels first.
+
+      Bring the namespace to this state:
+
+      - every Pod that carries the label `env=test` is deleted
+      - the Pod `exam-pay` has the additional label `tier=backend`
+      - on the Pod `exam-cart`, the label `env` has the value `staging` instead of `prod`
+
+      Do not delete or re-create `exam-cart` and `exam-pay`.
+    setup: |
+      mkdir -p ~/.zero-to-hero/tmp
+      kubectl delete namespace exam-labels --ignore-not-found >/dev/null 2>&1
+      kubectl create namespace exam-labels >/dev/null
+      for i in 1 2 3 4 5 6 7 8 9 10; do kubectl get serviceaccount default -n exam-labels >/dev/null 2>&1 && break; sleep 1; done
+      kubectl run exam-cart -n exam-labels --image=nginx:1.27-alpine --labels=app=cart,env=prod >/dev/null
+      kubectl run exam-pay -n exam-labels --image=nginx:1.27-alpine --labels=app=pay,env=prod >/dev/null
+      kubectl run exam-cart-test -n exam-labels --image=nginx:1.27-alpine --labels=app=cart,env=test >/dev/null
+      kubectl run exam-pay-test -n exam-labels --image=nginx:1.27-alpine --labels=app=pay,env=test >/dev/null
+      kubectl get pod exam-cart exam-pay -n exam-labels -o jsonpath='{.items[*].metadata.uid}' > ~/.zero-to-hero/tmp/exam-labels.uids
+    check: |
+      [ "$(kubectl get pods -n exam-labels -l env=test -o name | wc -l)" -eq 0 ]
+      [ "$(kubectl get pod exam-pay -n exam-labels -o jsonpath='{.metadata.labels.tier}')" = backend ]
+      [ "$(kubectl get pod exam-cart -n exam-labels -o jsonpath='{.metadata.labels.env}')" = staging ]
+      [ "$(kubectl get pod exam-pay -n exam-labels -o jsonpath='{.metadata.labels.env}')" = prod ]
+      [ "$(kubectl get pod exam-cart exam-pay -n exam-labels -o jsonpath='{.items[*].metadata.uid}')" = "$(cat ~/.zero-to-hero/tmp/exam-labels.uids)" ]
+    wait: 60
+    solution: |
+      kubectl delete pods -n exam-labels -l env=test
+      kubectl label pod exam-pay -n exam-labels tier=backend
+      kubectl label pod exam-cart -n exam-labels env=staging --overwrite
+    hint: >-
+      `kubectl get pods -n exam-labels --show-labels` shows what you have. `kubectl delete` accepts a selector.
+      Changing a label that already exists needs one extra option.
+    explain: >-
+      `kubectl delete pods -l env=test` removes every Pod that the selector matches, whatever its name.
+      `kubectl label` adds a label, and needs `--overwrite` to replace the value of an existing one.
+      Labels are metadata, so a running Pod can be relabelled without restarting it.
+
+  - id: task-fix-image
+    difficulty: 3
+    type: task
+    prompt: |
+      A colleague created the Pod `exam-shop` in the namespace `exam-pull` from the file `~/exam-pull.yaml`.
+      It should be a web server running the image `nginx:1.27-alpine`, but it never starts.
+
+      Find out why, and repair it: the Pod `exam-shop` must be running in the namespace `exam-pull`.
+    setup: |
+      kubectl delete namespace exam-pull --ignore-not-found >/dev/null 2>&1
+      kubectl create namespace exam-pull >/dev/null
+      for i in 1 2 3 4 5 6 7 8 9 10; do kubectl get serviceaccount default -n exam-pull >/dev/null 2>&1 && break; sleep 1; done
+      cat > ~/exam-pull.yaml <<'EOF'
+      apiVersion: v1
+      kind: Pod
+      metadata:
+        name: exam-shop
+        namespace: exam-pull
+        labels:
+          app: shop
+      spec:
+        containers:
+          - name: shop
+            image: nginx:1.27-alpnie
+      EOF
+      kubectl apply -f ~/exam-pull.yaml >/dev/null
+    check: |
+      kubectl get pod exam-shop -n exam-pull -o jsonpath='{.spec.containers[0].image}' | grep -Eq '(^|/)nginx:1\.27-alpine$'
+      [ "$(kubectl get pod exam-shop -n exam-pull -o jsonpath='{.status.containerStatuses[0].ready}')" = true ]
+    wait: 120
+    solution: |
+      sed -i 's/alpnie/alpine/' ~/exam-pull.yaml
+      kubectl apply -f ~/exam-pull.yaml
+    hint: >-
+      Start with `kubectl get pods -n exam-pull`, then `kubectl describe pod exam-shop -n exam-pull` and read the Events.
+      Compare the image name letter by letter.
+    explain: >-
+      The status is `ImagePullBackOff`, and the Events say `Failed to pull image "nginx:1.27-alpnie"`: two letters
+      of the tag are swapped. Correct the file and apply it again. The image is one of the few fields that may be
+      changed on a living Pod, so there is no need to delete it first (deleting and re-creating works too).
+
+  # ---------------------------------------------------------------- advanced
+  - id: dry-run
+    difficulty: 4
+    type: choice
+    prompt: |
+      You run:
+
+      ```bash
+      kubectl run api --image=nginx:1.27-alpine --dry-run=client -o yaml > api.yaml
+      ```
+
+      What is true afterwards?
+    options:
+      - text: The file `api.yaml` contains a Pod manifest, and no Pod was created
+        correct: true
+      - text: A Pod `api` is running, and `api.yaml` contains its full description, with `status`
+      - text: A Pod `api` was created and deleted again, to test the image
+      - text: The cluster checked that the image exists, but started nothing
+    explain: >-
+      `--dry-run=client` prepares the object on your side and sends nothing to the cluster, so nothing is created
+      and nothing is checked there. `-o yaml` prints the prepared object, and `>` saves it in a file.
+      It is the quickest way to get a valid manifest to start from.
+
+  - id: immutable-pod
+    difficulty: 4
+    type: multi
+    prompt: |
+      A Pod is running. You edit its manifest and run `kubectl apply -f` again.
+
+      Which of these changes are accepted **without** deleting the Pod first? Select **all** that apply.
+    options:
+      - text: A different image for its container
+        correct: true
+      - text: A new label under `metadata`
+        correct: true
+      - text: A different `command` for its container
+      - text: A second container
+    explain: >-
+      On a living Pod you may change the metadata (labels, annotations) and the image of a container.
+      Almost everything else in the `spec` is fixed at creation: for a new `command`, new `env` or another container,
+      delete the Pod and create it again. From Level 3 on, a Deployment does that for you.
+
+  - id: port-forward-fill
+    difficulty: 4
+    type: fill
+    prompt: >-
+      A Pod named `api` runs a web server on port 80. Type the command that makes it reachable
+      on port 8080 of your own machine, for a quick test.
+    accept:
+      - '(kubectl|k) port-forward (pods?/|po/)?api 8080:80'
+    answer: kubectl port-forward pod/api 8080:80
+    explain: >-
+      `kubectl port-forward pod/api 8080:80` opens a tunnel: the **local** port comes first, the port of the Pod second.
+      It runs until you press Ctrl+C and serves only you.
+
+  - id: task-copy-out
+    difficulty: 4
+    type: task
+    prompt: |
+      In the namespace `exam-inside`, the Pod `exam-box` has **two** containers: `app` and `builder`.
+
+      The container `builder` has produced the file `/work/report.txt`.
+      Copy the content of that file into `~/exam-report.txt` in your home folder.
+    setup: |
+      mkdir -p ~/.zero-to-hero/tmp
+      rm -f ~/exam-report.txt
+      kubectl delete pods --all -n exam-inside --grace-period=0 --force >/dev/null 2>&1
+      kubectl delete namespace exam-inside --ignore-not-found >/dev/null 2>&1
+      kubectl create namespace exam-inside >/dev/null
+      for i in 1 2 3 4 5 6 7 8 9 10; do kubectl get serviceaccount default -n exam-inside >/dev/null 2>&1 && break; sleep 1; done
+      word="report-$(head -c 4 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+      echo "$word" > ~/.zero-to-hero/tmp/exam-report.word
+      cat <<EOF | kubectl apply -f - >/dev/null
+      apiVersion: v1
+      kind: Pod
+      metadata:
+        name: exam-box
+        namespace: exam-inside
+      spec:
+        terminationGracePeriodSeconds: 1
+        containers:
+          - name: app
+            image: nginx:1.27-alpine
+          - name: builder
+            image: busybox:1.36
+            command: ["sh", "-c", "mkdir -p /work; echo $word > /work/report.txt; sleep 3600"]
+      EOF
+      kubectl wait --for=condition=Ready pod/exam-box -n exam-inside --timeout=100s >/dev/null 2>&1
+    check: |
+      [ -s ~/exam-report.txt ]
+      grep -q "$(cat ~/.zero-to-hero/tmp/exam-report.word)" ~/exam-report.txt
+    wait: 60
+    solution: |
+      kubectl cp -n exam-inside -c builder exam-box:/work/report.txt ~/exam-report.txt
+    hint: >-
+      `kubectl cp` and `kubectl exec` both accept `-n` for the namespace and `-c` for the container.
+      Without `-c` you get the first container, `app`, which does not have the file.
+    explain: >-
+      Each container has its own files, so you must name the right one with `-c builder`.
+      `kubectl cp` copies the file out; `kubectl exec -n exam-inside exam-box -c builder -- cat /work/report.txt > ~/exam-report.txt`
+      does the same job with `cat` and a shell redirection.
+
+  - id: task-fix-crash
+    difficulty: 4
+    type: task
+    prompt: |
+      The Pod `exam-worker` in the namespace `exam-crash` was created from the file `~/exam-crash.yaml`.
+      It is meant to print `worker started` and then wait for 3600 seconds (`sleep 3600`). Instead, it restarts again and again.
+
+      Find the reason, correct the file, and get a Pod `exam-worker` that **stays running** in the namespace `exam-crash`.
+    setup: |
+      kubectl delete pods --all -n exam-crash --grace-period=0 --force >/dev/null 2>&1
+      kubectl delete namespace exam-crash --ignore-not-found >/dev/null 2>&1
+      kubectl create namespace exam-crash >/dev/null
+      for i in 1 2 3 4 5 6 7 8 9 10; do kubectl get serviceaccount default -n exam-crash >/dev/null 2>&1 && break; sleep 1; done
+      cat > ~/exam-crash.yaml <<'EOF'
+      apiVersion: v1
+      kind: Pod
+      metadata:
+        name: exam-worker
+        namespace: exam-crash
+      spec:
+        containers:
+          - name: worker
+            image: busybox:1.36
+            command: ["sh", "-c", "echo worker started; sleep forever"]
+      EOF
+      kubectl apply -f ~/exam-crash.yaml >/dev/null
+    check: |
+      kubectl get pod exam-worker -n exam-crash -o jsonpath='{.spec.containers[0].command}{.spec.containers[0].args}' | grep -q 'sleep 3600'
+      [ -n "$(kubectl get pod exam-worker -n exam-crash -o jsonpath='{.status.containerStatuses[0].state.running.startedAt}')" ]
+      [ "$(kubectl get pod exam-worker -n exam-crash -o jsonpath='{.status.containerStatuses[0].restartCount}')" = 0 ]
+      kubectl logs exam-worker -n exam-crash | grep -q 'worker started'
+    wait: 120
+    solution: |
+      sed -i 's/sleep forever/sleep 3600/' ~/exam-crash.yaml
+      kubectl delete -f ~/exam-crash.yaml
+      kubectl apply -f ~/exam-crash.yaml
+    hint: >-
+      The container does start, so it leaves logs: try `kubectl logs exam-worker -n exam-crash --previous`.
+      After correcting the file, remember that the `command` of a living Pod cannot be changed.
+    explain: >-
+      The logs show `worker started`, then an error from `sleep`: `forever` is not a number of seconds. The program ends with an error at once, the kubelet restarts it,
+      and the status becomes `CrashLoopBackOff`. After correcting the file, `kubectl apply` alone is refused, because
+      `command` is fixed at creation. Delete the Pod and create it again from the corrected file.
+
+  # ---------------------------------------------------------------- expert
+  - id: always-exit-zero
+    difficulty: 5
+    type: choice
+    prompt: |
+      A Pod runs the command `sh -c "echo hello"`. Its manifest has no `restartPolicy`.
+
+      A minute later, `kubectl get pods` shows `CrashLoopBackOff` with `RESTARTS 3`.
+      `kubectl logs` shows `hello` and no error message. Why?
+    options:
+      - text: "The default `restartPolicy` is `Always`: the container is restarted every time it ends, even with exit code 0"
+        correct: true
+      - text: "The `echo` program is missing from the image, so the command fails each time"
+      - text: The image could not be downloaded, and the kubelet keeps retrying
+      - text: A Pod must run a server; the kubelet stops containers that do nothing
+    explain: >-
+      Nothing crashed. The program did its work and ended, and with `Always` the kubelet starts it again each time,
+      waiting longer between tries: that waiting is what `CrashLoopBackOff` shows. For a task that should run once,
+      set `restartPolicy: Never` or `OnFailure`. A missing image would show `ImagePullBackOff`, and there would be no logs.
+
+  - id: args-only
+    difficulty: 5
+    type: choice
+    prompt: |
+      An image was built with these two lines in its Dockerfile:
+
+      ```dockerfile
+      ENTRYPOINT ["python", "app.py"]
+      CMD ["--port", "80"]
+      ```
+
+      A Pod uses this image. For the container, its manifest sets only:
+
+      ```yaml
+      args: ["--port", "8080"]
+      ```
+
+      What runs in the container?
+    options:
+      - text: "`python app.py --port 8080`"
+        correct: true
+      - text: "`--port 8080` alone, which fails because it is not a program"
+      - text: "`python app.py --port 80 --port 8080`"
+      - text: "`python app.py --port 80`, because `args` is ignored without `command`"
+    explain: >-
+      `command` replaces the image's `ENTRYPOINT`, and `args` replaces its `CMD`. Here only `args` is given,
+      so the program from `ENTRYPOINT` stays and the arguments from `CMD` are **replaced**, not extended.
+
+  - id: port-clash
+    difficulty: 5
+    type: choice
+    prompt: |
+      A Pod has two containers, `one` and `two`. Both use the unchanged image `nginx:1.27-alpine`.
+
+      `kubectl get pod` shows `READY 1/2`, and the container `two` restarts again and again.
+      Its logs end with a line saying that binding to port 80 failed because the address is in use.
+
+      What is the cause?
+    options:
+      - text: The containers of a Pod share one network address, so both nginx programs try to use the same port 80
+        correct: true
+      - text: An image may be used only once inside a Pod
+      - text: Another Pod on the same node already uses port 80
+      - text: The second container needs an init container that waits for the first one
+    explain: >-
+      All containers of a Pod share one IP address and one set of ports. The first nginx takes port 80, and the second
+      finds it occupied and exits. Other Pods do not matter: every Pod has its own IP address, so hundreds of Pods can
+      each listen on port 80. Using one image twice in a Pod is allowed.
+
+  - id: task-fix-init
+    difficulty: 5
+    type: task
+    prompt: |
+      The Pod `exam-report` in the namespace `exam-init` was created from the file `~/exam-init.yaml`.
+      Its init container `build` should write a small page into a shared volume, and its container `web` (nginx)
+      should then serve that page. But the Pod never becomes ready.
+
+      Find out which container fails and why, correct the file, and get the Pod running in the namespace `exam-init`,
+      so that the `web` container serves a page that contains the words `report ready`.
+    setup: |
+      kubectl delete pods --all -n exam-init --grace-period=0 --force >/dev/null 2>&1
+      kubectl delete namespace exam-init --ignore-not-found >/dev/null 2>&1
+      kubectl create namespace exam-init >/dev/null
+      for i in 1 2 3 4 5 6 7 8 9 10; do kubectl get serviceaccount default -n exam-init >/dev/null 2>&1 && break; sleep 1; done
+      cat > ~/exam-init.yaml <<'EOF'
+      apiVersion: v1
+      kind: Pod
+      metadata:
+        name: exam-report
+        namespace: exam-init
+      spec:
+        volumes:
+          - name: site
+            emptyDir: {}
+        initContainers:
+          - name: build
+            image: busybox:1.36
+            command: ["sh", "-c", "echo building the report; echo report ready > /site/index.html"]
+            volumeMounts:
+              - name: site
+                mountPath: /output
+        containers:
+          - name: web
+            image: nginx:1.27-alpine
+            volumeMounts:
+              - name: site
+                mountPath: /usr/share/nginx/html
+      EOF
+      kubectl apply -f ~/exam-init.yaml >/dev/null
+    check: |
+      [ "$(kubectl get pod exam-report -n exam-init -o jsonpath='{.status.containerStatuses[0].ready}')" = true ]
+      kubectl exec -n exam-init exam-report -c web -- wget -qO- http://localhost | grep -q 'report ready'
+    wait: 120
+    solution: |
+      sed -i 's#mountPath: /output#mountPath: /site#' ~/exam-init.yaml
+      kubectl delete -f ~/exam-init.yaml
+      kubectl apply -f ~/exam-init.yaml
+    hint: >-
+      The status starts with `Init:`, so look at the init container: `kubectl logs exam-report -n exam-init -c build`.
+      Then compare the folder that its command writes to with the folder where the volume is mounted.
+    explain: >-
+      The logs of `build` say that `/site/index.html` cannot be created: the command writes to `/site`, but the volume
+      is mounted at `/output`, so the folder `/site` does not exist. The init container fails, and the app container
+      is never started (`Init:Error`, then `Init:CrashLoopBackOff`). Make the two paths agree (mount the volume at
+      `/site`, or write to `/output`), then delete the Pod and create it again, because a `volumeMounts` entry
+      cannot be changed on a living Pod.

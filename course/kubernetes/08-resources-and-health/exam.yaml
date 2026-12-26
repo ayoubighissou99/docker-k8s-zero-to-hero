@@ -1,0 +1,656 @@
+intro: >-
+  Six of the questions are hands-on: you solve them in the terminal and the lab checks the result.
+  Each of them has its own namespace, so remember `-n`.
+
+questions:
+  # ---------------------------------------------------------------- warm-up
+  - id: what-is-request
+    difficulty: 1
+    type: choice
+    prompt: What is a container's CPU **request** used for?
+    options:
+      - text: The scheduler uses it to find a node with enough unreserved room for the Pod
+        correct: true
+      - text: It is the most CPU the container is ever allowed to use
+      - text: It is the amount of CPU the container is using at this moment
+      - text: It tells the autoscaler how many Pods to start
+    explain: >-
+      A request is a reservation: the scheduler adds up the requests on each node and only places a Pod where its
+      request still fits. The most a container may use is its **limit**, and what it uses right now is shown by
+      `kubectl top`.
+
+  - id: cpu-unit
+    difficulty: 1
+    type: choice
+    prompt: "A container has `cpu: 250m` in its requests. How much CPU is that?"
+    options:
+      - text: A quarter of one CPU core
+        correct: true
+      - text: 250 CPU cores
+      - text: 250 megabytes
+      - text: 250 minutes of CPU time per hour
+    explain: >-
+      For CPU, the suffix `m` means thousandths of a core ("millicores"): `1000m` is one full core, so `250m` is a
+      quarter. Megabytes belong to memory, which is written with `Mi` or `Gi`.
+
+  - id: liveness-fail
+    difficulty: 1
+    type: choice
+    prompt: What does Kubernetes do when a container's **liveness** probe keeps failing?
+    options:
+      - text: It kills the container and starts a new one in the same Pod
+        correct: true
+      - text: It removes the Pod from its Services and leaves the container running
+      - text: It moves the Pod to another node
+      - text: It scales the Deployment up by one Pod
+    explain: >-
+      A liveness probe answers "is this container still working?". After `failureThreshold` failures in a row the
+      kubelet restarts the container, and the Pod's restart count goes up. Taking a Pod out of its Services without
+      restarting it is what a failing **readiness** probe does.
+
+  - id: oom-meaning
+    difficulty: 1
+    type: choice
+    prompt: "`kubectl describe pod` shows `Reason: OOMKilled` for a container's last state. What happened?"
+    options:
+      - text: The container used more memory than its limit, and the kernel killed it
+        correct: true
+      - text: The container used more CPU than its limit, and the kernel killed it
+      - text: The node had no free disk space left
+      - text: The image was too large to download
+    explain: >-
+      OOM stands for "out of memory". Memory cannot be taken back from a running program, so a container that goes
+      over its memory limit is killed (exit code 137). Going over a **CPU** limit never kills: the container is only
+      slowed down.
+
+  - id: top-pods
+    difficulty: 1
+    type: fill
+    prompt: Type the command that shows how much CPU and memory the Pods in the current namespace are **really using** right now.
+    accept:
+      - '(kubectl|k) top (pods?|po)'
+    answer: kubectl top pods
+    explain: >-
+      `kubectl top pods` prints the measured use of each Pod (the numbers come from the metrics-server).
+      `kubectl top nodes` does the same for nodes. `kubectl describe` shows requests and limits, not real use.
+
+  # ---------------------------------------------------------------- core
+  - id: over-cpu-limit
+    difficulty: 2
+    type: choice
+    prompt: A container tries to use more CPU than its CPU **limit** allows. What happens?
+    options:
+      - text: It is throttled, so it runs more slowly, but it keeps running
+        correct: true
+      - text: It is killed and restarted, and the Pod shows `OOMKilled`
+      - text: The Pod is evicted and started again on a bigger node
+      - text: Kubernetes raises the limit automatically
+    explain: >-
+      CPU can be handed out in smaller portions, so the kernel simply gives the container no more than its limit.
+      The app gets slower but stays alive. Only **memory** over the limit leads to a kill (`OOMKilled`).
+
+  - id: readiness-effect
+    difficulty: 2
+    type: choice
+    prompt: >-
+      A Deployment runs three Pods behind a Service. The **readiness** probe of one Pod starts to fail.
+      What happens to that Pod?
+    options:
+      - text: It keeps running, but the Service sends it no requests until the probe passes again
+        correct: true
+      - text: Its container is restarted until the probe passes
+      - text: It is deleted, and the Deployment creates a replacement
+      - text: Nothing changes, so about one request in three fails
+    explain: >-
+      A failing readiness probe marks the Pod not ready (`0/1`) and takes it out of the Service's endpoints.
+      Nothing is restarted or deleted, and the Pod is put back as soon as the probe passes.
+      Restarting is the job of the **liveness** probe.
+
+  - id: scheduler-counts-requests
+    difficulty: 2
+    type: choice
+    prompt: |
+      A node has 2 CPU cores. The Pods on it **request** 1900m of CPU in total, but `kubectl top nodes` shows that
+      the node is almost idle.
+
+      A new Pod requests `500m`. Can the scheduler place it on this node?
+    options:
+      - text: No. The scheduler counts requests, and 1900m + 500m is more than the node has
+        correct: true
+      - text: Yes. The node is almost idle, so there is plenty of CPU
+      - text: Yes, but only if the new Pod also sets a CPU limit
+      - text: No. A node with less than one free core accepts no new Pods
+    explain: >-
+      The scheduler works with reservations, not with measured use. 1900m are already promised to other Pods, so only
+      100m are free, however idle the node looks. If no other node has room either, the Pod stays `Pending` with
+      `Insufficient cpu`.
+
+  - id: qos-facts
+    difficulty: 2
+    type: multi
+    prompt: Which statements about **QoS classes** are true? Select **all** that apply.
+    options:
+      - text: A Pod whose containers have no requests and no limits is `BestEffort`
+        correct: true
+      - text: When a node runs out of memory, `BestEffort` Pods are evicted before `Guaranteed` Pods
+        correct: true
+      - text: You choose the class by writing `qosClass` in the Pod's spec
+      - text: A Pod is `Guaranteed` as soon as one of its containers has a memory limit
+    explain: >-
+      Kubernetes derives the class from the requests and limits; you cannot set it directly. No numbers at all means
+      `BestEffort`, the first to be evicted. `Guaranteed` needs CPU **and** memory limits on **every** container, with
+      requests equal to the limits. Everything in between is `Burstable`.
+
+  - id: task-sized-pod
+    difficulty: 2
+    type: task
+    prompt: |
+      The namespace `exam-sized` exists and is empty.
+
+      In it, create a Pod named `exam-cache` that fulfils all of this:
+
+      - image `redis:7-alpine`
+      - CPU: request `50m`, limit `100m`
+      - memory: request `32Mi`, limit `64Mi`
+      - it is running
+    setup: |
+      kubectl delete namespace exam-sized --ignore-not-found >/dev/null 2>&1 || true
+      kubectl create namespace exam-sized >/dev/null
+    check: |
+      [ "$(kubectl get pod exam-cache -n exam-sized -o jsonpath='{.status.phase}')" = Running ]
+      kubectl get pod exam-cache -n exam-sized -o jsonpath='{.spec.containers[0].image}' | grep -q '^redis:7-alpine$'
+      [ "$(kubectl get pod exam-cache -n exam-sized -o jsonpath='{.spec.containers[0].resources.requests.cpu}')" = 50m ]
+      [ "$(kubectl get pod exam-cache -n exam-sized -o jsonpath='{.spec.containers[0].resources.limits.cpu}')" = 100m ]
+      [ "$(kubectl get pod exam-cache -n exam-sized -o jsonpath='{.spec.containers[0].resources.requests.memory}')" = 32Mi ]
+      [ "$(kubectl get pod exam-cache -n exam-sized -o jsonpath='{.spec.containers[0].resources.limits.memory}')" = 64Mi ]
+    wait: 180
+    solution: |
+      cat > ~/exam-cache.yaml <<'EOF'
+      apiVersion: v1
+      kind: Pod
+      metadata:
+        name: exam-cache
+        namespace: exam-sized
+      spec:
+        containers:
+          - name: cache
+            image: redis:7-alpine
+            resources:
+              requests:
+                cpu: 50m
+                memory: 32Mi
+              limits:
+                cpu: 100m
+                memory: 64Mi
+      EOF
+      kubectl apply -f ~/exam-cache.yaml
+    hint: >-
+      Write a small Pod manifest (the Files button opens an editor). `kubectl run exam-cache -n exam-sized
+      --image=redis:7-alpine --dry-run=client -o yaml` gives you a starting point; the numbers go under
+      `resources:` in the container.
+    explain: >-
+      Requests and limits are written per container, under `resources.requests` and `resources.limits`.
+      CPU uses `m` (thousandths of a core) and memory uses `Mi`. Because requests and limits differ, this Pod
+      gets the QoS class `Burstable`.
+
+  # ---------------------------------------------------------------- applied
+  - id: pending-events
+    difficulty: 3
+    type: choice
+    prompt: |
+      You apply a Pod whose container has this block, on a cluster of three nodes with 8 GiB of memory each:
+
+      ```yaml
+      resources:
+        requests:
+          memory: 64Gi
+      ```
+
+      What will you find in `kubectl describe pod`?
+    options:
+      - text: "The Pod is `Pending`, with the event `FailedScheduling: 0/3 nodes are available: 3 Insufficient memory`"
+        correct: true
+      - text: "The Pod is `Running`, and its container is restarted with the reason `OOMKilled`"
+      - text: "The Pod is `Running` with 8 GiB, because a request is lowered to what the node has"
+      - text: "The Pod was refused by the API server with `exceeded quota`"
+    explain: >-
+      A request must fit in the unreserved room of one single node. No node has 64 GiB, so the scheduler cannot
+      place the Pod and it waits in `Pending`. Nothing is started smaller. `OOMKilled` concerns a running container
+      that passes its **limit**, and `exceeded quota` comes from a ResourceQuota.
+
+  - id: hpa-unknown
+    difficulty: 3
+    type: choice
+    prompt: |
+      Ten minutes after you created an autoscaler, you still see this:
+
+      ```text
+      NAME   REFERENCE         TARGETS              MINPODS   MAXPODS   REPLICAS
+      api    Deployment/api    cpu: <unknown>/50%   1         5         1
+      ```
+
+      What is the most likely cause?
+    options:
+      - text: The Pods of `api` have no CPU request, so a percentage of the request cannot be calculated
+        correct: true
+      - text: The Pods of `api` use no CPU at all at the moment
+      - text: The Deployment `api` has no Service in front of it
+      - text: "`MAXPODS` is too low for the autoscaler to start working"
+    explain: >-
+      The target `50%` means "50% of the CPU **request**". Without a request there is nothing to take a percentage
+      of, and the value stays `<unknown>`. An idle Deployment would show `0%`, not `<unknown>`. A Service plays no
+      part in autoscaling.
+
+  - id: autoscale-command
+    difficulty: 3
+    type: fill
+    prompt: >-
+      Type the command that creates an autoscaler for the Deployment `api`:
+      between **2** and **6** Pods, aiming at **70%** of the CPU request.
+    accept:
+      - '(?=.* --min[= ]2( |$))(?=.* --max[= ]6( |$))(?=.* --cpu[= ]70%( |$))(kubectl|k) autoscale( --(min|max|cpu)[= ]\d+%?)* (deployments?|deploy)(\.apps)?[ /]api( --(min|max|cpu)[= ]\d+%?)*'
+    answer: kubectl autoscale deployment api --min=2 --max=6 --cpu=70%
+    explain: >-
+      `kubectl autoscale` creates a HorizontalPodAutoscaler named after the Deployment. `--min` and `--max` bound
+      the number of Pods, and `--cpu=70%` is the average CPU use to aim for, as a percentage of the Pods' CPU request.
+      The `%` sign matters: `--cpu=70` would mean an amount of CPU (70m per Pod).
+
+  - id: task-readiness-port
+    difficulty: 3
+    type: task
+    prompt: |
+      In the namespace `exam-ready`, a Deployment `exam-shop` runs two nginx Pods behind a Service named `exam-shop`.
+
+      Customers complain that the shop does not answer: the Service sends traffic to **no** Pod.
+
+      Find out why, and fix it so that both Pods receive traffic. The Pods must keep a readiness probe: do not just remove it.
+    setup: |
+      kubectl delete namespace exam-ready --ignore-not-found >/dev/null 2>&1 || true
+      kubectl create namespace exam-ready >/dev/null
+      cat <<'EOF' | kubectl apply -n exam-ready -f - >/dev/null
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: exam-shop
+      spec:
+        replicas: 2
+        selector:
+          matchLabels:
+            app: exam-shop
+        template:
+          metadata:
+            labels:
+              app: exam-shop
+          spec:
+            containers:
+              - name: web
+                image: nginx:1.27-alpine
+                ports:
+                  - containerPort: 80
+                readinessProbe:
+                  httpGet:
+                    path: /
+                    port: 8080
+                  periodSeconds: 5
+      ---
+      apiVersion: v1
+      kind: Service
+      metadata:
+        name: exam-shop
+      spec:
+        selector:
+          app: exam-shop
+        ports:
+          - port: 80
+            targetPort: 80
+      EOF
+    check: |
+      [ "$(kubectl get deploy exam-shop -n exam-ready -o jsonpath='{.status.readyReplicas}')" = 2 ]
+      [ -n "$(kubectl get deploy exam-shop -n exam-ready -o jsonpath='{.spec.template.spec.containers[0].readinessProbe}')" ]
+      [ "$(kubectl get endpointslices -n exam-ready -l kubernetes.io/service-name=exam-shop -o jsonpath='{range .items[*].endpoints[?(@.conditions.ready==true)]}{.addresses[0]}{"\n"}{end}' | grep -c .)" = 2 ]
+    wait: 180
+    solution: |
+      kubectl patch deployment exam-shop -n exam-ready --type=json -p '[{"op":"replace","path":"/spec/template/spec/containers/0/readinessProbe/httpGet/port","value":80}]'
+    hint: >-
+      Look at the `READY` column of `kubectl get pods -n exam-ready`, then at the events of one Pod.
+      Which port does the probe call, and on which port does nginx listen?
+    explain: >-
+      The Pods were `Running` but `0/1`: their readiness probe called port 8080, where nothing listens
+      (`connection refused`), so Kubernetes kept both Pods out of the Service. Pointing the probe at port 80
+      (with `kubectl edit`, `kubectl patch`, or by changing and re-applying a manifest) starts a rollout of Pods
+      that pass the probe and are added to the Service.
+
+  - id: task-hpa-create
+    difficulty: 3
+    type: task
+    prompt: |
+      In the namespace `exam-scale`, a Deployment named `exam-web` is running.
+
+      Create a HorizontalPodAutoscaler named `exam-web` for it:
+
+      - at least `2` and at most `5` Pods
+      - target: an average CPU use of `60%` of the Pods' CPU request
+    setup: |
+      kubectl delete namespace exam-scale --ignore-not-found >/dev/null 2>&1 || true
+      kubectl create namespace exam-scale >/dev/null
+      cat <<'EOF' | kubectl apply -n exam-scale -f - >/dev/null
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: exam-web
+      spec:
+        replicas: 1
+        selector:
+          matchLabels:
+            app: exam-web
+        template:
+          metadata:
+            labels:
+              app: exam-web
+          spec:
+            containers:
+              - name: web
+                image: nginx:1.27-alpine
+                resources:
+                  requests:
+                    cpu: 50m
+                    memory: 32Mi
+      EOF
+    check: |
+      [ "$(kubectl get hpa exam-web -n exam-scale -o jsonpath='{.spec.scaleTargetRef.kind}/{.spec.scaleTargetRef.name}')" = Deployment/exam-web ]
+      [ "$(kubectl get hpa exam-web -n exam-scale -o jsonpath='{.spec.minReplicas}')" = 2 ]
+      [ "$(kubectl get hpa exam-web -n exam-scale -o jsonpath='{.spec.maxReplicas}')" = 5 ]
+      [ "$(kubectl get hpa exam-web -n exam-scale -o jsonpath='{.spec.metrics[?(@.resource.name=="cpu")].resource.target.averageUtilization}')" = 60 ]
+    wait: 60
+    solution: |
+      kubectl autoscale deployment exam-web -n exam-scale --min=2 --max=5 --cpu=60%
+    hint: "One `kubectl autoscale` command is enough. Check your work with `kubectl get hpa -n exam-scale`."
+    explain: >-
+      `kubectl autoscale deployment exam-web -n exam-scale --min=2 --max=5 --cpu=60%` creates a HorizontalPodAutoscaler
+      with the same name as the Deployment. Because the minimum is 2, the autoscaler soon raises the Deployment
+      from 1 to 2 Pods, even without any load.
+
+  # ---------------------------------------------------------------- advanced
+  - id: startup-probe-fix
+    difficulty: 4
+    type: choice
+    prompt: |
+      An app needs about 90 seconds to start. Its container has this probe, and the Pod is restarted again and
+      again before it ever becomes ready:
+
+      ```yaml
+      livenessProbe:
+        httpGet:
+          path: /healthz
+          port: 8080
+        periodSeconds: 10
+        failureThreshold: 3
+      ```
+
+      Which change fixes the start **and** keeps a frozen app being restarted quickly later on?
+    options:
+      - text: "Add a `startupProbe` with the same check, `periodSeconds: 10` and `failureThreshold: 12`"
+        correct: true
+      - text: "Rename `livenessProbe` to `readinessProbe`"
+      - text: "Set `failureThreshold: 30` on the liveness probe"
+      - text: "Raise the container's memory limit"
+    explain: >-
+      The liveness probe gives up after 3 × 10 = 30 seconds, long before the app is up. A startup probe holds the
+      liveness probe back until the app has started once (here up to 12 × 10 = 120 seconds); afterwards the liveness
+      probe still reacts within 30 seconds. A readiness probe would stop the restarts but would never restart a
+      frozen app, and `failureThreshold: 30` on the liveness probe would also make every later freeze last 5 minutes.
+
+  - id: shutdown-facts
+    difficulty: 4
+    type: multi
+    prompt: |
+      A Pod with the default settings is deleted with `kubectl delete pod`.
+
+      Which statements are true? Select **all** that apply.
+    options:
+      - text: The container's main process receives SIGTERM and gets time to finish its work
+        correct: true
+      - text: If the process is still running 30 seconds later, it is killed with SIGKILL
+        correct: true
+      - text: A `preStop` hook, if there is one, runs after the main process has exited
+      - text: The Pod stays in its Services until its container has stopped
+    explain: >-
+      On deletion the Pod is marked `Terminating` and taken out of its Services straight away. The kubelet runs the
+      `preStop` hook **first**, then sends SIGTERM, and waits for the rest of the grace period
+      (`terminationGracePeriodSeconds`, 30 seconds by default) before it uses SIGKILL.
+
+  - id: set-resources-command
+    difficulty: 4
+    type: fill
+    prompt: >-
+      Without editing any file, type **one** command that sets the memory **limit** of the containers in the
+      Deployment `api` to `256Mi`.
+    accept:
+      - '(kubectl|k) set resources (deployments?|deploy)(\.apps)?[ /]api --limits[= ]memory=256Mi'
+      - '(kubectl|k) set resources --limits[= ]memory=256Mi (deployments?|deploy)(\.apps)?[ /]api'
+    answer: kubectl set resources deployment api --limits=memory=256Mi
+    explain: >-
+      `kubectl set resources` changes requests and limits in the Deployment's Pod template and so starts a rolling
+      update, like `kubectl set image`. `--limits=memory=256Mi` touches only the memory limit; `--requests=…` works
+      the same way for requests.
+
+  - id: task-pending
+    difficulty: 4
+    type: task
+    prompt: |
+      In the namespace `exam-pending`, the Deployment `exam-report` was created an hour ago, but its Pod has never started.
+
+      Find out why. Then make the Deployment run, with these rules:
+
+      - the app really needs only `64Mi` of memory: that must be its memory **request**
+      - its CPU request must stay `100m`
+    setup: |
+      kubectl delete namespace exam-pending --ignore-not-found >/dev/null 2>&1 || true
+      kubectl create namespace exam-pending >/dev/null
+      cat <<'EOF' | kubectl apply -n exam-pending -f - >/dev/null
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: exam-report
+      spec:
+        replicas: 1
+        selector:
+          matchLabels:
+            app: exam-report
+        template:
+          metadata:
+            labels:
+              app: exam-report
+          spec:
+            containers:
+              - name: report
+                image: nginx:1.27-alpine
+                resources:
+                  requests:
+                    cpu: 100m
+                    memory: 640Gi
+      EOF
+    check: |
+      [ "$(kubectl get deploy exam-report -n exam-pending -o jsonpath='{.status.readyReplicas}')" = 1 ]
+      [ "$(kubectl get deploy exam-report -n exam-pending -o jsonpath='{.spec.template.spec.containers[0].resources.requests.memory}')" = 64Mi ]
+      [ "$(kubectl get deploy exam-report -n exam-pending -o jsonpath='{.spec.template.spec.containers[0].resources.requests.cpu}')" = 100m ]
+    wait: 180
+    solution: |
+      kubectl set resources deployment exam-report -n exam-pending --requests=cpu=100m,memory=64Mi
+    hint: >-
+      `kubectl describe pod` on the waiting Pod ends with an event that names the resource no node has enough of.
+      Then correct that number in the Deployment.
+    explain: >-
+      The Pod was `Pending` with `0/3 nodes are available: 3 Insufficient memory`: somebody had typed `640Gi`
+      instead of `64Mi`, and no node can reserve that much. `kubectl set resources deployment exam-report
+      --requests=cpu=100m,memory=64Mi` (or editing the Deployment) corrects the request; the new Pod fits and is
+      scheduled at once.
+
+  - id: task-oom
+    difficulty: 4
+    type: task
+    prompt: |
+      In the namespace `exam-oom`, the Deployment `exam-loader` never becomes available: its Pod is restarted again and again.
+
+      Find out why, and fix it so that the Pod stays up. Rules:
+
+      - do not change the image or the command
+      - the container must keep a memory **limit**
+    setup: |
+      kubectl delete namespace exam-oom --ignore-not-found >/dev/null 2>&1 || true
+      kubectl create namespace exam-oom >/dev/null
+      cat <<'EOF' | kubectl apply -n exam-oom -f - >/dev/null
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: exam-loader
+      spec:
+        replicas: 1
+        minReadySeconds: 10
+        selector:
+          matchLabels:
+            app: exam-loader
+        template:
+          metadata:
+            labels:
+              app: exam-loader
+          spec:
+            terminationGracePeriodSeconds: 2
+            containers:
+              - name: loader
+                image: python:3.12-alpine
+                command:
+                  - python
+                  - -c
+                  - |
+                    import time
+                    data = b"x" * (80 * 1024 * 1024)
+                    print("loaded 80 MiB of data", flush=True)
+                    time.sleep(3600)
+                resources:
+                  requests:
+                    cpu: 50m
+                    memory: 32Mi
+                  limits:
+                    memory: 48Mi
+      EOF
+    check: |
+      [ "$(kubectl get deploy exam-loader -n exam-oom -o jsonpath='{.status.availableReplicas}')" = 1 ]
+      [ -n "$(kubectl get deploy exam-loader -n exam-oom -o jsonpath='{.spec.template.spec.containers[0].resources.limits.memory}')" ]
+      kubectl get deploy exam-loader -n exam-oom -o jsonpath='{.spec.template.spec.containers[0].image}' | grep -q '^python:3.12-alpine$'
+      kubectl get deploy exam-loader -n exam-oom -o jsonpath='{.spec.template.spec.containers[0].command}' | grep -q '80 \* 1024 \* 1024'
+      kubectl logs deploy/exam-loader -n exam-oom | grep -q 'loaded 80 MiB'
+    wait: 180
+    solution: |
+      kubectl set resources deployment exam-loader -n exam-oom --limits=memory=128Mi
+    hint: >-
+      `kubectl describe pod` shows a `Last State` with a reason and an exit code. The command in the manifest tells
+      you how much memory the program needs.
+    explain: >-
+      The container's last state was `Terminated`, reason `OOMKilled`, exit code 137: the program loads 80 MiB of
+      data, but its memory limit was `48Mi`, so the kernel killed it every time. Raising the limit above what the app
+      needs, for example `kubectl set resources deployment exam-loader --limits=memory=128Mi`, lets it run.
+      Removing the limit would also stop the kills, but then a memory leak could take the whole node.
+
+  # ---------------------------------------------------------------- expert
+  - id: hpa-math
+    difficulty: 5
+    type: choice
+    prompt: |
+      An autoscaler has a target of `50%` CPU, `minReplicas: 1` and `maxReplicas: 10`.
+
+      Its Deployment runs **2** Pods. Each Pod requests `200m` of CPU and is using `300m`.
+
+      How many Pods will the autoscaler ask for?
+    options:
+      - text: "6"
+        correct: true
+      - text: "3"
+      - text: "4"
+      - text: "10"
+    explain: >-
+      Use is measured against the **request**: 300m of 200m is 150%. The autoscaler computes
+      current Pods × current use ÷ target = 2 × 150 ÷ 50 = 6, the number of Pods that would bring the average back
+      to 50%. It only goes to the maximum when the result is higher than the maximum.
+
+  - id: liveness-dependency
+    difficulty: 5
+    type: choice
+    prompt: |
+      A team's web app has a liveness probe on `/health`. That page also tests the connection to the database.
+
+      One night the database is unreachable for five minutes. What happens to the web Pods?
+    options:
+      - text: They are all restarted again and again, although restarting them cannot repair the database
+        correct: true
+      - text: They are taken out of the Service until the database is back, without being restarted
+      - text: Nothing, because a probe only reports problems of its own container
+      - text: The autoscaler adds Pods to make up for the failing ones
+    explain: >-
+      The probe fails in every Pod at once, and a failing **liveness** probe means "restart". The restarts repair
+      nothing, add load, and delay recovery when the database returns. A liveness probe should test only the app
+      itself; a check of the database belongs in the **readiness** probe, which merely stops traffic to the Pods.
+
+  - id: exit-137-not-oom
+    difficulty: 5
+    type: choice
+    prompt: |
+      A container is restarted by its liveness probe from time to time. After each restart,
+      `kubectl describe pod` shows this:
+
+      ```text
+      Last State:  Terminated
+        Reason:    Error
+        Exit Code: 137
+      ```
+
+      The events show that every time, 30 seconds pass between `Killing` and the start of the new container.
+      The container's memory use is far below its limit.
+
+      Why is the exit code 137?
+    options:
+      - text: The app ignores SIGTERM, so the kubelet waits for the grace period and then kills it with SIGKILL
+        correct: true
+      - text: The container used more memory than its limit and was killed by the kernel
+      - text: The liveness probe had failed 137 times in a row
+      - text: The image had to be downloaded again for the restart, and that failed
+    explain: >-
+      Exit code 137 means "killed by SIGKILL" (128 + 9). Running out of memory is one possible cause, but then the
+      reason reads `OOMKilled`. Here the kubelet stops the container the polite way: SIGTERM first, then a wait of up
+      to `terminationGracePeriodSeconds` (30 seconds by default), then SIGKILL. The 30-second gap shows that the app
+      never reacted to SIGTERM. The cure is an app that handles SIGTERM, or one that is started directly instead of
+      through a shell.
+
+  - id: task-quota
+    difficulty: 5
+    type: task
+    prompt: |
+      In the namespace `exam-quota`, somebody created the Deployment `exam-api` (2 replicas of `nginx:1.27-alpine`).
+      `kubectl create` reported no error, yet there is **not a single Pod**.
+
+      Find out why, and fix it so that both Pods are running.
+
+      The ResourceQuota `exam-budget` in that namespace must stay exactly as it is.
+    setup: |
+      kubectl delete namespace exam-quota --ignore-not-found >/dev/null 2>&1 || true
+      kubectl create namespace exam-quota >/dev/null
+      kubectl create quota exam-budget -n exam-quota --hard=requests.cpu=500m,requests.memory=512Mi >/dev/null
+      # A new quota is enforced once the cluster has filled in its status: wait for that.
+      for i in $(seq 1 60); do [ -n "$(kubectl get quota exam-budget -n exam-quota -o jsonpath='{.status.hard.requests\.cpu}' 2>/dev/null)" ] && break; sleep 1; done
+      kubectl create deployment exam-api -n exam-quota --image=nginx:1.27-alpine --replicas=2 >/dev/null
+    check: |
+      [ "$(kubectl get deploy exam-api -n exam-quota -o jsonpath='{.status.readyReplicas}')" = 2 ]
+      [ "$(kubectl get quota exam-budget -n exam-quota -o jsonpath='{.spec.hard.requests\.cpu}')" = 500m ]
+      [ "$(kubectl get quota exam-budget -n exam-quota -o jsonpath='{.spec.hard.requests\.memory}')" = 512Mi ]
+    wait: 180
+    solution: |
+      kubectl set resources deployment exam-api -n exam-quota --requests=cpu=50m,memory=32Mi
+    hint: >-
+      The Deployment was accepted, so the refusal happened one step later. Look at the events of its ReplicaSet
+      (`kubectl describe rs -n exam-quota`) or at `kubectl get events -n exam-quota`.
+    explain: >-
+      The ReplicaSet's events say `failed quota: exam-budget: must specify requests.cpu for: nginx; requests.memory
+      for: nginx`. The quota counts CPU and memory requests, so it refuses every Pod that does not state them, and a
+      Deployment hides that refusal. Giving the containers requests
+      (`kubectl set resources deployment exam-api --requests=cpu=50m,memory=32Mi`) creates a new ReplicaSet whose
+      Pods are accepted. A LimitRange with default requests would work too, followed by `kubectl rollout restart`.

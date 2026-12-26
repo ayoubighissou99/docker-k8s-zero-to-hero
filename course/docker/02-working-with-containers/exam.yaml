@@ -1,0 +1,482 @@
+intro: >-
+  Five of the questions are hands-on: you solve them in the terminal and the lab checks the result.
+
+questions:
+  # ---------------------------------------------------------------- warm-up
+  - id: interactive-shell
+    difficulty: 1
+    type: choice
+    prompt: Which command starts a **new** container from the `alpine` image and gives you a shell that you can type into?
+    options:
+      - text: "`docker run -it alpine sh`"
+        correct: true
+      - text: "`docker run -d alpine sh`"
+      - text: "`docker exec -it alpine sh`"
+      - text: "`docker start alpine sh`"
+    explain: >-
+      `-i` keeps the container's input open and `-t` gives the shell a terminal: together they make a shell you can
+      type into. With `-d` the shell runs in the background with its input closed, so it ends at once.
+      `docker exec` needs the name of a running **container**, not of an image.
+
+  - id: rm-option
+    difficulty: 1
+    type: choice
+    prompt: |
+      What does `--rm` do in this command?
+
+      ```bash
+      docker run --rm alpine date
+      ```
+    options:
+      - text: It removes the container automatically as soon as it stops
+        correct: true
+      - text: It removes the `alpine` image once the command has finished
+      - text: It removes all stopped containers before starting the new one
+      - text: It restarts the container when its program ends
+    explain: >-
+      `--rm` makes a throw-away container: Docker deletes it the moment its program ends, so nothing is left in
+      `docker ps -a`. The image is never touched, and other containers are not affected.
+
+  - id: publish-order
+    difficulty: 1
+    type: choice
+    prompt: "In `docker run -d -p 8080:80 nginx`, what do the two numbers mean?"
+    options:
+      - text: Port 8080 of the host leads to port 80 of the container
+        correct: true
+      - text: Port 8080 of the container leads to port 80 of the host
+      - text: The container may use every port from 80 to 8080
+      - text: nginx is told to listen on port 8080 instead of port 80
+    explain: >-
+      The order is `-p HOST:CONTAINER`, outside first. Docker listens on port 8080 of the host and passes the traffic
+      to port 80 inside the container. The option does not change the port the program inside listens on.
+
+  - id: exec-env-fill
+    difficulty: 1
+    type: fill
+    prompt: A container named `api` is running. Type the command that prints the environment variables inside it.
+    accept:
+      - 'docker (container )?exec (-(it|ti|i|t) )?api (env|printenv)'
+    answer: docker exec api env
+    explain: >-
+      `docker exec` runs an extra command inside a running container, and `env` prints the environment.
+      The command gets the same variables as the container's main program.
+
+  - id: stats-command
+    difficulty: 1
+    type: choice
+    prompt: Which command shows a live table of the CPU and memory use of your running containers?
+    options:
+      - text: "`docker stats`"
+        correct: true
+      - text: "`docker top`"
+      - text: "`docker inspect`"
+      - text: "`docker logs -f`"
+    explain: >-
+      `docker stats` refreshes a table of CPU, memory and network use until you press Ctrl+C.
+      `docker top` lists the processes of one container, `docker inspect` prints its settings,
+      and `docker logs -f` follows its output.
+
+  # ---------------------------------------------------------------- core
+  - id: exec-vs-run
+    difficulty: 2
+    type: choice
+    prompt: What is the difference between `docker run` and `docker exec`?
+    options:
+      - text: "`run` creates a new container; `exec` starts an extra program in a container that is already running"
+        correct: true
+      - text: "`run` uses images from Docker Hub; `exec` uses images that are already stored on your machine"
+      - text: "`run` starts a container in the foreground; `exec` starts the same container in the background"
+      - text: "`exec` creates a new container; `run` restarts a container that has stopped"
+    explain: >-
+      `docker run` always makes a **new** container from an image. `docker exec` creates nothing: it adds one more
+      program to a running container, next to its main program, with the same files and network.
+
+  - id: unreachable-without-publish
+    difficulty: 2
+    type: choice
+    prompt: |
+      You start a web server like this:
+
+      ```bash
+      docker run -d --name web nginx
+      ```
+
+      The container is running, but `curl localhost:80` on the host cannot connect. Why?
+    options:
+      - text: The container has its own private network, and its port 80 was not published with `-p`
+        correct: true
+      - text: The nginx image listens on port 8080 by default, not on port 80
+      - text: A container that was started with `-d` cannot receive network traffic
+      - text: "`curl` can only reach web servers that run directly on the host"
+    explain: >-
+      nginx does listen on port 80, but inside the container's own network. Port 80 of the host is a different port,
+      and nothing listens there. `-p 8080:80` would connect a host port to the container port.
+      `-d` only decides whether the container runs in the background.
+
+  - id: exit-stops-container
+    difficulty: 2
+    type: choice
+    prompt: |
+      You run this command, type a few commands inside, and then type `exit`:
+
+      ```bash
+      docker run -it --name box alpine sh
+      ```
+
+      What is the state of `box` afterwards?
+    options:
+      - text: Stopped (`Exited`), because the shell was its main program and has ended
+        correct: true
+      - text: Still running in the background, waiting for you to come back
+      - text: Removed, together with the files you created in it
+      - text: Paused until you run `docker exec` on it
+    explain: >-
+      A container lives exactly as long as its main program. Here the main program is the shell, so `exit` stops
+      the container. It still exists, with its files: only `--rm` would have removed it.
+
+  - id: env-facts
+    difficulty: 2
+    type: multi
+    prompt: Which statements about environment variables are true? Select **all** that apply.
+    options:
+      - text: "`-e NAME=value` on `docker run` sets a variable in the new container"
+        correct: true
+      - text: "`--env-file` reads variables from a file with one `NAME=value` per line"
+        correct: true
+      - text: Variables given with `-e` are saved into the image, so later containers get them too
+      - text: "`docker start` lets you change the variables of a stopped container"
+    explain: >-
+      `-e` and `--env-file` both fill the environment of the container that is being created. They never change the
+      image. The environment is fixed at creation: `docker start` brings the container back with the same variables,
+      so changing one means creating a new container.
+
+  - id: task-publish
+    difficulty: 2
+    type: task
+    prompt: |
+      Start a container that fulfils all of this:
+
+      - its name is `exam-site`
+      - it uses the `nginx` image and keeps running in the background
+      - port 80 of the container is published on port **8090** of the lab, so that `curl http://localhost:8090` shows the nginx welcome page
+    setup: |
+      docker rm -f exam-site >/dev/null 2>&1 || true
+    check: |
+      [ "$(docker inspect -f '{{.State.Running}}' exam-site 2>/dev/null)" = true ]
+      docker inspect -f '{{.Config.Image}}' exam-site | grep -q '^nginx'
+      [ "$(docker inspect -f '{{(index (index .NetworkSettings.Ports "80/tcp") 0).HostPort}}' exam-site 2>/dev/null)" = 8090 ]
+      curl -fsS --max-time 5 --retry 5 --retry-connrefused --retry-delay 1 http://localhost:8090 | grep -q 'nginx'
+    solution: |
+      docker run -d --name exam-site -p 8090:80 nginx
+    hint: "The option `-p` takes two ports separated by a colon. Which side is the host, which side is the container?"
+    explain: >-
+      `-p 8090:80` publishes container port 80 on host port 8090 (host first). `-d` keeps the container in the
+      background and `--name` sets its name.
+
+  # ---------------------------------------------------------------- applied
+  - id: one-off-fill
+    difficulty: 3
+    type: fill
+    prompt: >-
+      Type **one** command that starts a container from the `alpine` image, runs the command `hostname` in it
+      instead of the default shell, and makes Docker remove the container automatically when it stops.
+    accept:
+      - 'docker (container )?run (-(it|ti|i|t) )?--rm (-(it|ti|i|t) )?alpine(:latest)? hostname'
+    answer: docker run --rm alpine hostname
+    explain: >-
+      Whatever follows the image name replaces the image's default command, and `--rm` deletes the container as
+      soon as that command ends. Options such as `--rm` must come **before** the image name.
+
+  - id: port-conflict
+    difficulty: 3
+    type: choice
+    prompt: |
+      A container named `site` is running with `-p 8080:80`. You start a second web server:
+
+      ```bash
+      docker run -d --name blog -p 8080:80 nginx
+      ```
+
+      Docker answers `Bind for 0.0.0.0:8080 failed: port is already allocated`.
+      Which change makes the second server start **and** reachable from the host?
+    options:
+      - text: "Another host port: `-p 8081:80`"
+        correct: true
+      - text: "Another container port: `-p 8080:81`"
+      - text: "No `-p` at all, so that both containers share port 8080"
+      - text: "Another container name: `--name blog2`"
+    explain: >-
+      A host port can belong to only one container, and 8080 belongs to `site`. The container side can stay 80,
+      because every container has its own ports. `-p 8080:81` still asks for host port 8080 (and nginx does not
+      listen on 81). Without `-p` the server starts but cannot be reached.
+
+  - id: leaves-nothing
+    difficulty: 3
+    type: multi
+    prompt: >-
+      A container named `web` is running. Which of these commands leave **no** new container behind in
+      `docker ps -a` once they have finished? Select **all** that apply.
+    options:
+      - text: "`docker run --rm alpine date`"
+        correct: true
+      - text: "`docker exec web date`"
+        correct: true
+      - text: "`docker run alpine date`"
+      - text: "`docker run -it alpine sh`, followed by `exit`"
+    explain: >-
+      `--rm` removes the new container when it stops, and `docker exec` never creates a container: it runs inside
+      `web`. A plain `docker run`, interactive or not, leaves a stopped container behind until you `docker rm` it.
+
+  - id: task-env
+    difficulty: 3
+    type: task
+    prompt: |
+      Start a container that fulfils all of this:
+
+      - its name is `exam-app`
+      - it uses the `nginx` image and keeps running in the background
+      - inside it, the environment variable `APP_MODE` has the value `production`
+      - inside it, the environment variable `APP_COLOR` has the value `blue`
+    setup: |
+      docker rm -f exam-app >/dev/null 2>&1 || true
+    check: |
+      [ "$(docker inspect -f '{{.State.Running}}' exam-app 2>/dev/null)" = true ]
+      docker inspect -f '{{.Config.Image}}' exam-app | grep -q '^nginx'
+      docker inspect -f '{{json .Config.Env}}' exam-app | grep -q '"APP_MODE=production"'
+      docker inspect -f '{{json .Config.Env}}' exam-app | grep -q '"APP_COLOR=blue"'
+    solution: |
+      docker run -d --name exam-app -e APP_MODE=production -e APP_COLOR=blue nginx
+    hint: "One option sets one variable, and you may repeat it. Check your work with `docker exec exam-app env`."
+    explain: >-
+      Each `-e NAME=value` adds one variable to the new container. A file given with `--env-file` would work
+      just as well. `docker exec exam-app env` shows the result.
+
+  - id: logs-follow-tail
+    difficulty: 3
+    type: choice
+    prompt: >-
+      A container named `api` has been printing log lines for days. Which command shows only its **last 20 lines**
+      and then keeps printing new lines as they appear?
+    options:
+      - text: "`docker logs -f --tail 20 api`"
+        correct: true
+      - text: "`docker logs --since 20 api`"
+      - text: "`docker attach --tail 20 api`"
+      - text: "`docker top -f 20 api`"
+    explain: >-
+      `--tail 20` limits the output to the last 20 lines and `-f` keeps following. `--since` filters by **time**
+      (for example `--since 10m`), not by number of lines. `docker top` lists processes, and `docker attach` has
+      no `--tail` option.
+
+  - id: override-default
+    difficulty: 3
+    type: choice
+    prompt: |
+      What happens when you run this command?
+
+      ```bash
+      docker run --rm nginx ls /usr/share/nginx/html
+      ```
+    options:
+      - text: A new container lists that folder and stops; no web server is started
+        correct: true
+      - text: A web server starts in a new container, and then the folder is listed inside it
+      - text: The folder is listed inside a container named `nginx` that is already running
+      - text: Docker reports an error, because the `nginx` image can only run nginx
+    explain: >-
+      The words after the image name **replace** the image's default command, so the container runs `ls` instead
+      of the web server, prints the result and stops (`--rm` then removes it). `nginx` here is the image, not a
+      container: running something in an existing container is the job of `docker exec`.
+
+  # ---------------------------------------------------------------- advanced
+  - id: attach-vs-exec
+    difficulty: 4
+    type: choice
+    prompt: A container named `web` runs nginx in the background. How does `docker attach web` differ from `docker exec -it web sh`?
+    options:
+      - text: "`attach` connects your terminal to the main program, so Ctrl+C can stop the container; `exec` starts a separate shell"
+        correct: true
+      - text: "`attach` opens a shell as an extra program in the container; `exec` connects your terminal to the main program"
+      - text: "`attach` is meant for containers that have stopped; `exec` works only on containers that are running"
+      - text: "Both start a new shell inside the container; `attach` is simply the older name of the same command"
+    explain: >-
+      `docker attach` starts nothing: it plugs your terminal into the container's main program, and Ctrl+C there
+      reaches nginx and stops the container. `docker exec -it web sh` adds a separate shell: when you leave it,
+      nginx keeps running.
+
+  - id: task-fix-port
+    difficulty: 4
+    type: task
+    prompt: |
+      A colleague started a web server in a container named `exam-shop`, from the `nginx` image.
+      Its page should be reachable at `http://localhost:8095`, but this fails:
+
+      ```bash
+      curl http://localhost:8095
+      ```
+
+      Find out what is wrong and fix it. You may remove the container and create it again. In the end:
+
+      - a container named `exam-shop`, from the `nginx` image, is running
+      - `curl http://localhost:8095` returns the nginx welcome page
+    setup: |
+      docker rm -f exam-shop >/dev/null 2>&1 || true
+      docker run -d --name exam-shop -p 8095:8080 nginx >/dev/null
+    check: |
+      [ "$(docker inspect -f '{{.State.Running}}' exam-shop 2>/dev/null)" = true ]
+      docker inspect -f '{{.Config.Image}}' exam-shop | grep -q '^nginx'
+      curl -fsS --max-time 5 --retry 5 --retry-connrefused --retry-delay 1 http://localhost:8095 | grep -q 'Welcome to nginx'
+    solution: |
+      docker rm -f exam-shop
+      docker run -d --name exam-shop -p 8095:80 nginx
+    hint: >-
+      Look at the `PORTS` column of `docker ps`, or run `docker port exam-shop`. To which port **inside** the
+      container does the host port lead, and on which port does nginx listen?
+    explain: >-
+      `docker port exam-shop` shows `8080/tcp -> 0.0.0.0:8095`: the host port leads to container port 8080, but
+      nginx listens on port 80, so nobody answers. Published ports cannot be changed on an existing container:
+      remove it and create it again with `-p 8095:80`.
+
+  - id: restart-facts
+    difficulty: 4
+    type: multi
+    prompt: Which statements about restart policies are true? Select **all** that apply.
+    options:
+      - text: "With `on-failure`, a container whose program ends with exit code 0 is **not** restarted"
+        correct: true
+      - text: "`docker update --restart` changes the policy of a container that already exists"
+        correct: true
+      - text: "With `always`, a container starts again a moment after you run `docker stop` on it"
+      - text: "Without `--restart`, Docker restarts a crashed container once and then gives up"
+    explain: >-
+      `on-failure` reacts only to an error, that is, an exit code other than 0. The policy is one of the few
+      settings that `docker update` can change afterwards. Your own `docker stop` wins over every policy until
+      the engine restarts, and the default policy is `no`: never restart.
+
+  - id: update-restart-fill
+    difficulty: 4
+    type: fill
+    prompt: >-
+      A container named `cache` is running without a restart policy. Type the command that gives it the policy
+      `unless-stopped` **without** creating a new container.
+    accept:
+      - 'docker (container )?update --restart[ =]unless-stopped cache'
+      - 'docker (container )?update cache --restart[ =]unless-stopped'
+    answer: docker update --restart unless-stopped cache
+    explain: >-
+      `docker update` changes settings of an existing container, and `--restart` names the new policy.
+      `docker run --restart …` would create a second container instead.
+
+  # ---------------------------------------------------------------- expert
+  - id: detached-alpine
+    difficulty: 5
+    type: choice
+    prompt: |
+      You want a small container to stay around for experiments, so you run:
+
+      ```bash
+      docker run -d --name box alpine
+      ```
+
+      Docker prints a container ID, but `docker ps` does not list `box`. Why?
+    options:
+      - text: Its default command, `sh`, found its input closed and ended at once, so the container stopped
+        correct: true
+      - text: Containers that are started with `-d` stay hidden from `docker ps` until you attach to them
+      - text: The `alpine` image has no default command, so Docker could not create the container
+      - text: A container needs a published port (`-p`) to keep running in the background
+    explain: >-
+      A container lives as long as its main program, and `-d` does not change that. The default command of
+      `alpine` is a shell; without `-i` it has no input to wait for and ends immediately. `docker ps -a` shows
+      `box` as `Exited (0)`. With `-dit` the shell would get an open input and a terminal, and stay alive.
+
+  - id: start-keeps-env
+    difficulty: 5
+    type: choice
+    prompt: |
+      A database container was created like this, and stopped a second later:
+
+      ```bash
+      docker run -d --name db postgres:16-alpine
+      ```
+
+      `docker logs db` says `You must specify POSTGRES_PASSWORD to a non-empty value`.
+      How do you get a working container named `db`?
+    options:
+      - text: "`docker rm db`, then `docker run -d --name db -e POSTGRES_PASSWORD=… postgres:16-alpine`"
+        correct: true
+      - text: "`docker start -e POSTGRES_PASSWORD=… db`, which starts it again with the missing variable"
+      - text: "`docker exec -e POSTGRES_PASSWORD=… db env`, then `docker start db`"
+      - text: "`docker update --restart always db`, so that Docker retries until the database starts"
+    explain: >-
+      The environment is fixed when a container is created. `docker start` has no `-e` option and brings `db`
+      back with the same variables, so it fails in the same way. `docker exec` needs a running container.
+      A restart policy would only repeat the failure. The container must be removed and created again with `-e`.
+
+  - id: task-live-page
+    difficulty: 5
+    type: task
+    prompt: |
+      A container named `exam-portal` is running nginx, published on port 8096 of the lab.
+      The file `~/exam-page.html` in your home folder contains a new home page for it.
+
+      Make `exam-portal` serve this page at `http://localhost:8096/`, **without** stopping the container or
+      creating a new one: visitors must not notice an interruption.
+
+      nginx reads its home page from the file `/usr/share/nginx/html/index.html` inside the container.
+    setup: |
+      mkdir -p ~/.zero-to-hero/tmp
+      docker rm -f exam-portal >/dev/null 2>&1 || true
+      docker run -d --name exam-portal -p 8096:80 nginx >/dev/null
+      word="zth$(head -c 4 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+      echo "$word" > ~/.zero-to-hero/tmp/exam-portal.word
+      printf '<h1>We are moving. Reference: %s</h1>\n' "$word" > ~/exam-page.html
+      docker inspect -f '{{.Id}} {{.State.StartedAt}}' exam-portal > ~/.zero-to-hero/tmp/exam-portal.id
+    check: |
+      [ "$(docker inspect -f '{{.State.Running}}' exam-portal 2>/dev/null)" = true ]
+      [ "$(docker inspect -f '{{.Id}} {{.State.StartedAt}}' exam-portal)" = "$(cat ~/.zero-to-hero/tmp/exam-portal.id)" ]
+      curl -fsS --max-time 5 http://localhost:8096/ | grep -q "$(cat ~/.zero-to-hero/tmp/exam-portal.word)"
+    solution: |
+      docker cp ~/exam-page.html exam-portal:/usr/share/nginx/html/index.html
+    hint: "Which command copies a file from your machine into a container? The container side is written `NAME:/path`."
+    explain: >-
+      `docker cp` copies a file into a running container without disturbing its main program, so nginx serves the
+      new page at once. Stopping the container, or replacing it with a new one, would interrupt the service.
+
+  - id: task-investigate
+    difficulty: 5
+    type: task
+    prompt: |
+      A container named `exam-agent` is running. Investigate it **without changing it**, and write what you
+      find into the file `~/exam-report.txt`, one fact per line:
+
+      1. the value of the environment variable `AGENT_CODE` inside the container
+      2. the port of the lab (the host port) on which its port 80 is published
+      3. the name of its restart policy
+
+      Use the **Files** button or any editor, or add lines with `echo something >> ~/exam-report.txt`.
+    setup: |
+      mkdir -p ~/.zero-to-hero/tmp
+      rm -f ~/exam-report.txt
+      docker rm -f exam-agent >/dev/null 2>&1 || true
+      code="zth$(head -c 4 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+      port=$((3900 + RANDOM % 90))
+      echo "$code" > ~/.zero-to-hero/tmp/exam-agent.code
+      echo "$port" > ~/.zero-to-hero/tmp/exam-agent.port
+      docker run -d --name exam-agent -e AGENT_CODE="$code" -p "$port":80 --restart on-failure nginx >/dev/null
+    check: |
+      grep -q "$(cat ~/.zero-to-hero/tmp/exam-agent.code)" ~/exam-report.txt
+      grep -qw "$(cat ~/.zero-to-hero/tmp/exam-agent.port)" ~/exam-report.txt
+      grep -qw 'on-failure' ~/exam-report.txt
+    solution: |
+      docker exec exam-agent env | grep '^AGENT_CODE=' | cut -d= -f2 > ~/exam-report.txt
+      docker port exam-agent 80 | head -n 1 | sed 's/.*://' >> ~/exam-report.txt
+      docker inspect --format '{{.HostConfig.RestartPolicy.Name}}' exam-agent >> ~/exam-report.txt
+    hint: >-
+      Three facts, three tools: the environment (`docker exec … env`), the published ports (`docker port`),
+      and the settings the engine keeps (`docker inspect`, where you can search for `RestartPolicy`).
+    explain: >-
+      `docker exec exam-agent env` prints the variables, `docker port exam-agent` the published port, and
+      `docker inspect --format '{{.HostConfig.RestartPolicy.Name}}' exam-agent` the policy. Plain
+      `docker inspect exam-agent` contains all three facts, if you prefer to search one long document.

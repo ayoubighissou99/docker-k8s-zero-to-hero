@@ -1,0 +1,540 @@
+intro: >-
+  Six of the questions are hands-on: you solve them in the terminal and the lab checks the result.
+  Two of them start with something broken that you must repair.
+
+questions:
+  # ---------------------------------------------------------------- warm-up
+  - id: writable-layer
+    difficulty: 1
+    type: choice
+    prompt: A container creates a new file in a folder where nothing is mounted. Where is that file stored?
+    options:
+      - text: In the container's own writable layer
+        correct: true
+      - text: In the image that the container was started from
+      - text: In a volume that Docker creates for every container
+      - text: In the home folder of the host machine
+    explain: >-
+      Every container gets a thin, private **writable layer** on top of its read-only image. Files that it creates or
+      changes are stored there, unless the path is a mount. The image never changes, and Docker does not create a
+      volume unless you or the image ask for one.
+
+  - id: what-is-volume
+    difficulty: 1
+    type: choice
+    prompt: What is a Docker **volume**?
+    options:
+      - text: A storage area that the Docker engine manages, outside of any container
+        correct: true
+      - text: The amount of disk space that a container is allowed to use
+      - text: A read-only layer of an image
+      - text: A copy of a container that is kept as a backup
+    explain: >-
+      A volume is storage that lives outside the containers and is managed by the engine. Containers mount it as a
+      folder, and it stays when they are removed. It has nothing to do with size limits, image layers or copies of
+      containers.
+
+  - id: volume-create
+    difficulty: 1
+    type: fill
+    prompt: Type the command that creates a volume named `orders`.
+    accept:
+      - 'docker volume create orders'
+    answer: docker volume create orders
+    explain: >-
+      `docker volume create <name>` creates an empty named volume. `docker run -v orders:/path …` would also create
+      it on the fly if it did not exist yet.
+
+  - id: v-syntax
+    difficulty: 1
+    type: choice
+    prompt: "In `docker run -d -v notes:/data nginx`, what is `/data`?"
+    options:
+      - text: The path inside the container where the volume appears
+        correct: true
+      - text: The folder on the host where the volume is stored
+      - text: The name of the volume
+      - text: The folder in which nginx is installed
+    explain: >-
+      `-v` reads as *source*`:`*path in the container*. Here `notes` is the name of the volume and `/data` is the
+      folder inside the container that shows its content. Where the engine keeps the files on the host is its own
+      business (`docker volume inspect` shows it as `Mountpoint`).
+
+  - id: ro-meaning
+    difficulty: 1
+    type: choice
+    prompt: |
+      What does `:ro` do at the end of this option?
+
+      ```bash
+      -v "$PWD"/site:/usr/share/nginx/html:ro
+      ```
+    options:
+      - text: The container can read the mounted files but cannot change them
+        correct: true
+      - text: Nobody can change the files any more, on the host either
+      - text: The mount is removed when the container stops
+      - text: Only the user `root` in the container may read the files
+    explain: >-
+      `:ro` means read-only **for the container**. A program inside gets `Read-only file system` when it tries to
+      write. On the host nothing changes: you can still edit the files, and the container sees your edits.
+
+  # ---------------------------------------------------------------- core
+  - id: stop-start-keeps
+    difficulty: 2
+    type: choice
+    prompt: |
+      A container with no mounts has written the file `/tmp/report.txt`. You run `docker stop` on it, then
+      `docker start`. Is the file still there?
+    options:
+      - text: "Yes: stopping and starting keep the same container and its writable layer"
+        correct: true
+      - text: "No: the writable layer is emptied every time a container stops"
+      - text: "No: only files in a folder named `/data` survive a stop"
+      - text: "Yes, but only if the container was created with `--rm`"
+    explain: >-
+      The writable layer belongs to the container and lives as long as the container exists. `stop` and `start` do
+      not touch it. Only `docker rm` deletes it. (`--rm` does the opposite of keeping: it removes the container as
+      soon as it stops.)
+
+  - id: bind-vs-volume
+    difficulty: 2
+    type: choice
+    prompt: What is the main difference between a **bind mount** and a **named volume**?
+    options:
+      - text: A bind mount uses a host folder that you choose; a volume is stored in an area that Docker manages
+        correct: true
+      - text: A bind mount is always read-only; a volume can always be written
+      - text: A bind mount is deleted together with the container; a volume is not
+      - text: A bind mount copies the files into the container; a volume shares them
+    explain: >-
+      Both make storage appear as a folder in the container, and neither is deleted with the container. The
+      difference is who owns the place: with a bind mount it is a path of the host that you name, with a volume it is
+      the engine's own storage area. A bind mount is never a copy, and either kind is writable unless you add `:ro`.
+
+  - id: volume-facts
+    difficulty: 2
+    type: multi
+    prompt: Which statements about **named volumes** are true? Select **all** that apply.
+    options:
+      - text: "`docker rm` on a container leaves them in place"
+        correct: true
+      - text: Several containers can mount the same volume at the same time
+        correct: true
+      - text: "`docker run -v` creates the volume if its name does not exist yet"
+        correct: true
+      - text: They are deleted automatically when the last container that uses them is removed
+      - text: They are stored inside the image
+    explain: >-
+      A named volume has its own life: `docker run -v name:/path` creates it when needed, any number of containers
+      can mount it, and removing containers never deletes it. It goes away only when you delete it (for example with
+      `docker volume rm`). It is not part of any image.
+
+  - id: task-volume-run
+    difficulty: 2
+    type: task
+    prompt: |
+      Create this situation:
+
+      - a volume named `exam-notes` exists
+      - a container named `exam-notebook`, from the `nginx` image, is running in the background
+      - the container has the volume `exam-notes` mounted at `/notes`
+    setup: |
+      docker rm -f exam-notebook >/dev/null 2>&1 || true
+      docker volume rm exam-notes >/dev/null 2>&1 || true
+    check: |
+      [ "$(docker inspect -f '{{.State.Running}}' exam-notebook 2>/dev/null)" = true ]
+      docker inspect -f '{{.Config.Image}}' exam-notebook | grep -q '^nginx'
+      docker inspect -f '{{range .Mounts}}{{.Type}}:{{.Name}}:{{.Destination}} {{end}}' exam-notebook | grep -q 'volume:exam-notes:/notes '
+    solution: |
+      docker run -d --name exam-notebook -v exam-notes:/notes nginx
+    hint: "One `docker run` is enough. Which option mounts a volume, and in which order do the name and the path go?"
+    explain: >-
+      `-v exam-notes:/notes` mounts the volume `exam-notes` at `/notes`, and creates the volume because it does not
+      exist yet. Running `docker volume create exam-notes` first is fine too.
+
+  - id: tmpfs-where
+    difficulty: 2
+    type: choice
+    prompt: A container is started with `--tmpfs /scratch`. Where are the files that it writes to `/scratch` kept?
+    options:
+      - text: In the memory of the host; they are gone as soon as the container stops
+        correct: true
+      - text: In an anonymous volume on the disk of the host
+      - text: In the container's writable layer, until the container is removed
+      - text: In a hidden folder inside your home folder
+    explain: >-
+      A tmpfs mount exists only in memory: nothing is written to disk, and it is emptied whenever the container stops,
+      even on a `docker restart`. That makes it right for scratch files, and wrong for anything you want to keep.
+
+  # ---------------------------------------------------------------- applied
+  - id: volume-prune
+    difficulty: 3
+    type: fill
+    prompt: >-
+      Type the command that deletes all **anonymous** volumes that no container uses, and leaves named volumes alone.
+    accept:
+      - 'docker volume prune( (-f|--force))?'
+    answer: docker volume prune
+    explain: >-
+      `docker volume prune` removes the anonymous volumes that no container references (after asking for
+      confirmation, unless you add `-f`). Only with `-a` would it also delete unused **named** volumes.
+
+  - id: volume-in-use
+    difficulty: 3
+    type: choice
+    prompt: |
+      You want to delete a volume:
+
+      ```text
+      $ docker volume rm reports
+      Error response from daemon: remove reports: volume is in use - [3f75158e1aad…]
+      $ docker ps
+      CONTAINER ID   IMAGE     COMMAND   CREATED   STATUS    PORTS     NAMES
+      ```
+
+      `docker ps` lists nothing. Why does Docker still refuse?
+    options:
+      - text: A stopped container still has the volume mounted; `docker ps -a` shows it
+        correct: true
+      - text: The volume still contains files; only an empty volume can be removed
+      - text: A volume that `docker run` created can only be removed with `docker volume prune`
+      - text: The engine needs a moment; the same command works when you repeat it
+    explain: >-
+      A volume is "in use" as long as any container references it, running **or stopped**. `docker ps` shows only
+      running containers; `docker ps -a` reveals the stopped one whose ID is in the error message. Remove that
+      container, and `docker volume rm` works. Whether the volume holds files makes no difference.
+
+  - id: task-bind-site
+    difficulty: 3
+    type: task
+    prompt: |
+      The folder `~/exam-site` contains a web page.
+
+      Start a container that serves this folder:
+
+      - its name is `exam-site`, its image is `nginx`
+      - the folder `~/exam-site` is bind-mounted on `/usr/share/nginx/html`, **read-only**
+      - the web server is published on port `8089` of the lab
+    setup: |
+      mkdir -p ~/.zero-to-hero/tmp ~/exam-site
+      docker rm -f exam-site >/dev/null 2>&1 || true
+      word="zth$(head -c 4 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+      echo "$word" > ~/.zero-to-hero/tmp/exam-site.word
+      echo "<h1>Exam site $word</h1>" > ~/exam-site/index.html
+      chmod 644 ~/exam-site/index.html
+    check: |
+      [ "$(docker inspect -f '{{.State.Running}}' exam-site 2>/dev/null)" = true ]
+      docker inspect -f '{{.Config.Image}}' exam-site | grep -q '^nginx'
+      docker inspect -f '{{range .Mounts}}{{.Type}}:{{.Source}}:{{.Destination}}:{{.RW}} {{end}}' exam-site | grep -q "bind:$HOME/exam-site:/usr/share/nginx/html:false "
+      curl -fsS --retry 5 --retry-all-errors --retry-delay 1 --max-time 5 http://localhost:8089 | grep -q "$(cat ~/.zero-to-hero/tmp/exam-site.word)"
+    wait: 10
+    solution: |
+      docker run -d --name exam-site -p 8089:80 -v ~/exam-site:/usr/share/nginx/html:ro nginx
+    hint: >-
+      For a bind mount, the left side of `-v` must be a path (it starts with `/`, `./` or `~/`), not a plain word.
+      What do you add at the end to make it read-only?
+    explain: >-
+      `-v ~/exam-site:/usr/share/nginx/html:ro` mounts the host folder over nginx's web folder, read-only.
+      `-p 8089:80` publishes the server. The same mount in the long syntax is
+      `--mount type=bind,source="$HOME"/exam-site,target=/usr/share/nginx/html,readonly`.
+
+  - id: db-path
+    difficulty: 3
+    type: choice
+    prompt: |
+      The documentation of the `postgres:16-alpine` image says that the database keeps its files in
+      `/var/lib/postgresql/data`.
+
+      Which option of `docker run` makes the data survive when the container is replaced by a new one?
+    options:
+      - text: "`-v pgdata:/var/lib/postgresql/data`"
+        correct: true
+      - text: "`-v pgdata:/data`"
+      - text: "`-p 5432:5432`"
+      - text: "`--restart always`"
+    explain: >-
+      The volume must be mounted **exactly on the folder the program writes to**. With `-v pgdata:/data` the volume
+      would stay empty while the database writes somewhere else. `-p` publishes a port and `--restart` restarts a
+      container that stops; neither protects data when the container is removed.
+
+  - id: rm-with-volumes
+    difficulty: 3
+    type: fill
+    prompt: >-
+      A **stopped** container named `job` has an anonymous volume. Type **one** command that removes the container
+      together with its anonymous volume.
+    accept:
+      - 'docker (rm|container (rm|remove))( (-f|--force))? (-v|--volumes)( (-f|--force))? job'
+      - 'docker (rm|container (rm|remove)) (-fv|-vf) job'
+      - 'docker (rm|container (rm|remove)) job( (-f|--force))? (-v|--volumes)( (-f|--force))?'
+      - 'docker (rm|container (rm|remove)) job (-fv|-vf)'
+    answer: docker rm -v job
+    explain: >-
+      `docker rm -v` (or `--volumes`) removes the container **and** the anonymous volumes that belong to it. Plain
+      `docker rm` would leave the volume behind as an orphan. Named volumes are never removed by `-v`.
+
+  # ---------------------------------------------------------------- advanced
+  - id: bare-name-volume
+    difficulty: 4
+    type: choice
+    prompt: |
+      You are in a folder that contains a sub-folder `site` with your web pages. You run:
+
+      ```bash
+      docker run -d -p 8080:80 -v site:/usr/share/nginx/html nginx
+      ```
+
+      The browser shows the nginx welcome page instead of your pages. Why?
+    options:
+      - text: "`site` without a path is a volume **name**: Docker created a new volume instead of mounting your folder"
+        correct: true
+      - text: A bind mount on `/usr/share/nginx/html` only works together with `:ro`
+      - text: nginx keeps showing its welcome page until the container is restarted
+      - text: The folder has to be named `html` to be mounted on a folder named `html`
+    explain: >-
+      The left side of `-v` is a bind mount only if it is a path: `"$PWD"/site`, `./site` or `/full/path/site`. A
+      plain word is the name of a volume. Docker created an empty volume called `site`, and a new, empty volume is
+      first filled with the files that the image has at that path: the welcome page.
+
+  - id: anonymous-facts
+    difficulty: 4
+    type: multi
+    prompt: Which statements about **anonymous volumes** are true? Select **all** that apply.
+    options:
+      - text: Docker creates one when an image declares `VOLUME /data` and you mount nothing on `/data`
+        correct: true
+      - text: "`docker rm -v` removes them together with their container"
+        correct: true
+      - text: "`docker volume prune` deletes those that no container uses"
+        correct: true
+      - text: Plain `docker rm` removes them together with their container
+      - text: A new container from the same image reuses the anonymous volume of the previous one
+    explain: >-
+      An anonymous volume is created for one container, because of a `VOLUME` instruction (or a `-v /path` without a
+      name). Plain `docker rm` leaves it on disk, and the next container gets a new, empty one, so orphans pile up.
+      `docker rm -v`, `docker run --rm` and `docker volume prune` are the ways to get rid of them.
+
+  - id: task-fix-forbidden
+    difficulty: 4
+    type: task
+    prompt: |
+      **Something is broken.** A container named `exam-docs` serves the folder `~/exam-docs` (a bind mount) on
+      port `8084`. But the page does not arrive:
+
+      ```text
+      $ curl http://localhost:8084
+      <html>
+      <head><title>403 Forbidden</title></head>
+      ```
+
+      Find out why, and fix it so that `curl http://localhost:8084` shows the page. Do not change the text of the page.
+    setup: |
+      mkdir -p ~/.zero-to-hero/tmp ~/exam-docs
+      docker rm -f exam-docs >/dev/null 2>&1 || true
+      word="zth$(head -c 4 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+      echo "$word" > ~/.zero-to-hero/tmp/exam-docs.word
+      echo "<h1>Documentation $word</h1>" > ~/exam-docs/index.html
+      chmod 600 ~/exam-docs/index.html
+      docker run -d --name exam-docs -p 8084:80 -v ~/exam-docs:/usr/share/nginx/html:ro nginx >/dev/null
+    check: |
+      [ "$(docker inspect -f '{{.State.Running}}' exam-docs 2>/dev/null)" = true ]
+      docker inspect -f '{{range .Mounts}}{{.Type}}:{{.Source}}:{{.Destination}} {{end}}' exam-docs | grep -q "bind:$HOME/exam-docs:/usr/share/nginx/html "
+      curl -fsS --retry 3 --retry-all-errors --retry-delay 1 --max-time 5 http://localhost:8084 | grep -q "$(cat ~/.zero-to-hero/tmp/exam-docs.word)"
+    wait: 5
+    solution: |
+      docker logs --tail 3 exam-docs
+      ls -l ~/exam-docs
+      chmod 644 ~/exam-docs/index.html
+    hint: >-
+      The container's logs name the file and the reason. Then look at the file on the lab machine with `ls -l`:
+      who is allowed to read it?
+    explain: >-
+      `docker logs exam-docs` shows `open() "/usr/share/nginx/html/index.html" failed (13: Permission denied)`.
+      A bind mount shows the container your real file with its real permissions, and this file was readable only by
+      its owner (`-rw-------`). nginx serves pages as user number 101, so it was locked out. `chmod 644` (or
+      `chmod o+r`) lets everybody read the file; the container does not even need a restart.
+
+  - id: task-backup
+    difficulty: 4
+    type: task
+    prompt: |
+      A volume named `exam-library` contains a few files. No container uses it.
+
+      Back it up: create the compressed archive `~/exam-backup/library.tar.gz` (made with `tar`) that contains
+      **all** files of the volume.
+    setup: |
+      mkdir -p ~/.zero-to-hero/tmp
+      rm -rf ~/exam-backup
+      docker ps -aq --filter volume=exam-library | xargs -r docker rm -f >/dev/null 2>&1 || true
+      docker volume rm exam-library >/dev/null 2>&1 || true
+      docker volume create exam-library >/dev/null
+      word="zth$(head -c 4 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+      echo "$word" > ~/.zero-to-hero/tmp/exam-library.word
+      dir="$(docker volume inspect -f '{{.Mountpoint}}' exam-library)"
+      mkdir -p "$dir/shelf"
+      echo "The first book: $word" > "$dir/book1.txt"
+      echo "The second book" > "$dir/shelf/book2.txt"
+    check: |
+      tar tzf ~/exam-backup/library.tar.gz | grep -q 'shelf/book2.txt'
+      tar xzOf ~/exam-backup/library.tar.gz | grep -q "$(cat ~/.zero-to-hero/tmp/exam-library.word)"
+    solution: |
+      docker run --rm -v exam-library:/data:ro -v ~/exam-backup:/backup alpine:3.20 tar czf /backup/library.tar.gz -C /data .
+    hint: >-
+      Use a throw-away helper container with two mounts: the volume, and the host folder `~/exam-backup`.
+      Inside it, `tar czf <archive> -C <folder> .` packs everything in a folder.
+    explain: >-
+      A helper container mounts the volume (read-only is enough) and a host folder, and `tar czf` packs the content
+      of the volume into an archive in that folder. `--rm` removes the helper afterwards; the archive stays on the
+      host because it was written through the bind mount.
+
+  - id: mount-vs-v
+    difficulty: 4
+    type: choice
+    prompt: |
+      The folder `/home/learner/conf` does **not** exist. What is the difference between these two commands?
+
+      ```bash
+      docker run --rm -v /home/learner/conf:/conf alpine:3.20 ls /conf
+      docker run --rm --mount type=bind,source=/home/learner/conf,target=/conf alpine:3.20 ls /conf
+      ```
+    options:
+      - text: The first creates the missing folder, empty, and runs; the second stops with an error
+        correct: true
+      - text: Both stop with an error, because the folder does not exist
+      - text: Both create the missing folder; `--mount` is only a longer way to write `-v`
+      - text: The first stops with an error; the second creates a volume named `conf`
+    explain: >-
+      With `-v`, Docker silently creates a missing host folder, so a typing error in a path gives you an empty folder
+      instead of your files. `--mount type=bind` refuses: `bind source path does not exist`. In everything else the
+      two options describe the same mount.
+
+  # ---------------------------------------------------------------- expert
+  - id: hidden-by-mount
+    difficulty: 5
+    type: choice
+    prompt: |
+      An image `myapp:1.0` contains the files `/app/server.py` and `/app/config.json`. On the host, `~/empty` is an
+      empty folder. You run:
+
+      ```bash
+      docker run -d --name api -v ~/empty:/app myapp:1.0
+      ```
+
+      What does the container find in `/app`?
+    options:
+      - text: "Nothing: the bind mount covers the image's `/app`; the two files still exist in the image but are hidden"
+        correct: true
+      - text: "The two files: Docker copies the image's files into an empty bind-mounted folder"
+      - text: "The two files: a mount only receives files that are created after the container starts"
+      - text: "Nothing: mounting the folder has deleted the two files from the image"
+    explain: >-
+      A mount is laid **over** the path: the container sees the mounted folder and nothing of what the image has
+      there. The image is read-only and unchanged: a container started without the mount sees the two files again. Only a new, empty
+      **volume** is first filled with the image's files; a bind mount never is.
+
+  - id: task-fix-lost-data
+    difficulty: 5
+    type: task
+    prompt: |
+      **Something is broken.** A Redis database runs in the container `exam-scores`. It was started so that its data
+      would be kept in the volume `exam-scores-data`. Yet every time the container is replaced, all data is lost.
+
+      Find the mistake. Then replace the container by one that really keeps its data in that volume:
+
+      - name `exam-scores`, image `redis:7-alpine`, command `redis-server --appendonly yes`
+      - Redis's data ends up in the volume `exam-scores-data`
+
+      Finally, store the key `level` with the value `5` in the new database
+      (`docker exec exam-scores redis-cli SET level 5`).
+    setup: |
+      docker rm -f -v exam-scores >/dev/null 2>&1 || true
+      docker volume rm exam-scores-data >/dev/null 2>&1 || true
+      docker run -d --name exam-scores -v exam-scores-data:/date redis:7-alpine redis-server --appendonly yes >/dev/null
+    check: |
+      [ "$(docker inspect -f '{{.State.Running}}' exam-scores 2>/dev/null)" = true ]
+      docker inspect -f '{{range .Mounts}}{{.Type}}:{{.Name}}:{{.Destination}} {{end}}' exam-scores | grep -q 'volume:exam-scores-data:/data '
+      [ "$(docker exec exam-scores redis-cli GET level)" = 5 ]
+      [ -d "$(docker volume inspect -f '{{.Mountpoint}}' exam-scores-data)/appendonlydir" ]
+    wait: 15
+    solution: |
+      docker inspect -f '{{range .Mounts}}{{.Type}} {{.Name}} -> {{.Destination}}{{println}}{{end}}' exam-scores
+      docker rm -f -v exam-scores
+      docker run -d --name exam-scores -v exam-scores-data:/data redis:7-alpine redis-server --appendonly yes
+      sleep 2
+      docker exec exam-scores redis-cli SET level 5
+    hint: >-
+      Look at the mounts of the running container with `docker inspect`. Redis keeps its data in `/data`. Is that
+      where the volume `exam-scores-data` is mounted?
+    explain: >-
+      `docker inspect` shows two mounts: `exam-scores-data -> /date` and an anonymous volume `-> /data`. A typing
+      error put the named volume on a folder that Redis never uses, so the data went into the anonymous volume that
+      the image's `VOLUME /data` created, and each new container got a new, empty one. The fix is to recreate the
+      container with `-v exam-scores-data:/data`; `rm -v` also removes the orphaned anonymous volume.
+
+  - id: task-restore
+    difficulty: 5
+    type: task
+    prompt: |
+      The archive `~/exam-restore/site.tar.gz` is a backup of a volume that held a web site. It was made with
+      `tar czf … -C /data .`, so the files are at the top of the archive.
+
+      Bring the site back to life:
+
+      - restore the content of the archive into a **new** volume named `exam-restored`
+      - start a container named `exam-restored-web` from `nginx` that has this volume mounted **read-only** on
+        `/usr/share/nginx/html`, published on port `8083` of the lab
+    setup: |
+      mkdir -p ~/.zero-to-hero/tmp ~/exam-restore
+      docker rm -f exam-restored-web >/dev/null 2>&1 || true
+      docker ps -aq --filter volume=exam-restored | xargs -r docker rm -f >/dev/null 2>&1 || true
+      docker volume rm exam-restored >/dev/null 2>&1 || true
+      word="zth$(head -c 4 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+      echo "$word" > ~/.zero-to-hero/tmp/exam-restored.word
+      rm -rf ~/.zero-to-hero/tmp/exam-restore-src
+      mkdir -p ~/.zero-to-hero/tmp/exam-restore-src
+      chmod 755 ~/.zero-to-hero/tmp/exam-restore-src
+      echo "<h1>Restored site $word</h1>" > ~/.zero-to-hero/tmp/exam-restore-src/index.html
+      chmod 644 ~/.zero-to-hero/tmp/exam-restore-src/index.html
+      tar czf ~/exam-restore/site.tar.gz -C ~/.zero-to-hero/tmp/exam-restore-src .
+    check: |
+      [ "$(docker inspect -f '{{.State.Running}}' exam-restored-web 2>/dev/null)" = true ]
+      docker inspect -f '{{range .Mounts}}{{.Type}}:{{.Name}}:{{.Destination}}:{{.RW}} {{end}}' exam-restored-web | grep -q 'volume:exam-restored:/usr/share/nginx/html:false '
+      curl -fsS --retry 5 --retry-all-errors --retry-delay 1 --max-time 5 http://localhost:8083 | grep -q "$(cat ~/.zero-to-hero/tmp/exam-restored.word)"
+    wait: 10
+    solution: |
+      docker run --rm -v exam-restored:/data -v ~/exam-restore:/backup:ro alpine:3.20 tar xzf /backup/site.tar.gz -C /data
+      docker run -d --name exam-restored-web -p 8083:80 -v exam-restored:/usr/share/nginx/html:ro nginx
+    hint: >-
+      Two steps. First a helper container that mounts the new volume and the folder `~/exam-restore`, and unpacks the
+      archive with `tar xzf … -C …`. Then the web server, with the volume mounted read-only.
+    explain: >-
+      Restoring is a backup in reverse: a helper container mounts the (new) volume writable and the folder with the
+      archive, and `tar xzf` extracts into the volume. After that, any container can mount the volume. The web server
+      only reads, so it gets `:ro`.
+
+  - id: anonymous-orphan
+    difficulty: 5
+    type: choice
+    prompt: |
+      The Dockerfile of the image `tracker:2.1` contains the line `VOLUME /var/lib/tracker`. You run:
+
+      ```bash
+      docker run -d --name tracker tracker:2.1
+      # ... the app stores a lot of data ...
+      docker rm -f tracker
+      docker run -d --name tracker tracker:2.1
+      ```
+
+      The new container starts with no data. Where is the old data now?
+    options:
+      - text: Still on disk, in the anonymous volume of the first container, which no container uses any more
+        correct: true
+      - text: "Deleted: `docker rm` always removes the volumes of a container"
+      - text: In the writable layer of the new container, which hides it until the next restart
+      - text: "In the image: `VOLUME` saves the data of a container as a new image layer"
+    explain: >-
+      Because of `VOLUME`, the first container got an anonymous volume, and its data went there. Plain `docker rm`
+      (without `-v`) left that volume on disk. The second container did not reuse it: it got a new, empty anonymous
+      volume. `docker volume ls` still lists the old one, until a `docker volume prune` deletes it. A **named**
+      volume (`-v tracker-data:/var/lib/tracker`) would have been found again by the new container.

@@ -1,0 +1,68 @@
+# shellcheck shell=bash
+# Shell setup for the lab terminal (loaded with `bash --rcfile`).
+
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+export EDITOR=nano KUBE_EDITOR=nano PAGER=less LESS=-FRX
+export DOCKER_CLI_HINTS=false
+export LANG=C.UTF-8
+
+# --- completion & a few friendly aliases ------------------------------------
+[ -r /usr/share/bash-completion/bash_completion ] && . /usr/share/bash-completion/bash_completion
+if [ -d /etc/zth/completions ]; then
+  for __f in /etc/zth/completions/*; do [ -r "$__f" ] && . "$__f"; done
+  unset __f
+fi
+alias k=kubectl
+declare -F __start_kubectl >/dev/null && complete -o default -F __start_kubectl k
+alias ls='ls --color=auto'
+alias ll='ls -alF --color=auto'
+alias grep='grep --color=auto'
+
+# --- history: record every command (the course reads it to follow along) -----
+HISTCONTROL=
+HISTIGNORE=
+HISTSIZE=5000
+HISTFILESIZE=5000
+HISTFILE=$HOME/.bash_history
+shopt -s histappend checkwinsize cmdhist
+
+PS1='\[\e[1;32m\]learner@lab\[\e[0m\]:\[\e[1;34m\]\w\[\e[0m\]$ '
+
+# --- tell the course which command is running --------------------------------
+# The visual panel explains each command as you run it, and lab steps tick
+# themselves off. To do that the shell reports "command started" and "command
+# finished (exit code)" to the local course server. Nothing leaves the lab.
+__zth_send() {
+  local m=$1
+  m=${m//\\/\\\\}; m=${m//$'\n'/\\n}; m=${m//$'\r'/}
+  { exec 9<>"/dev/tcp/127.0.0.1/${ZTH_HOOK_PORT:-4601}" && printf '%s\n' "$m" >&9; exec 9>&-; } 2>/dev/null
+  return 0
+}
+__zth_read_last() {
+  local l
+  l=$(HISTTIMEFORMAT='' builtin history 1)
+  if [[ $l =~ ^[[:space:]]*([0-9]+)[[:space:]]+(.*)$ ]]; then
+    __zth_n=${BASH_REMATCH[1]}; __zth_c=${BASH_REMATCH[2]}
+  else
+    __zth_n=; __zth_c=
+  fi
+}
+__zth_pre() {                       # runs just before a command (via PS0)
+  __zth_read_last
+  [ -n "$__zth_c" ] && __zth_send "S"$'\t'"${ZTH_SID:-main}"$'\t'"$PWD"$'\t'"$__zth_c"
+}
+__zth_post() {                      # runs when the prompt comes back
+  local ec=$?
+  __zth_read_last
+  if [ -z "${__zth_ready:-}" ]; then
+    __zth_ready=1; __zth_seen=$__zth_n      # ignore history loaded from disk
+  elif [ -n "$__zth_n" ] && [ "$__zth_n" != "${__zth_seen:-}" ]; then
+    __zth_seen=$__zth_n
+    __zth_send "E"$'\t'"${ZTH_SID:-main}"$'\t'"$ec"$'\t'"$PWD"$'\t'"$__zth_c"
+  fi
+  return $ec
+}
+PS0='$(__zth_pre)'
+PROMPT_COMMAND='__zth_post'
+
+cd "$HOME" 2>/dev/null || true

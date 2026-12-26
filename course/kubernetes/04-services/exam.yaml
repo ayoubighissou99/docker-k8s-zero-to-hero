@@ -1,0 +1,605 @@
+intro: >-
+  Five of the questions are hands-on: you solve them in the terminal and the lab checks the result.
+  Each hands-on task has its own namespace, so remember `-n`.
+
+questions:
+  # ---------------------------------------------------------------- warm-up
+  - id: why-service
+    difficulty: 1
+    type: choice
+    prompt: What is the main problem that a Service solves?
+    options:
+      - text: Pods get new IP addresses when they are replaced, so clients need one stable address
+        correct: true
+      - text: Pods cannot send any network traffic to each other until a Service connects them
+      - text: Containers inside the same Pod need a Service to talk to each other
+      - text: A Deployment cannot run more than one Pod unless a Service exists
+    explain: >-
+      Every Pod has its own IP and can already reach other Pods, but that IP is lost when the Pod is replaced.
+      A Service gives the whole group **one stable IP and one DNS name**, and forwards to whichever Pods exist right now.
+      Containers in the same Pod simply use `localhost`.
+
+  - id: default-type
+    difficulty: 1
+    type: choice
+    prompt: You create a Service without saying which `type` it has. Which type does it get?
+    options:
+      - text: "`ClusterIP`"
+        correct: true
+      - text: "`NodePort`"
+      - text: "`LoadBalancer`"
+      - text: "`ExternalName`"
+    explain: >-
+      `ClusterIP` is the default: a virtual IP that is reachable only from inside the cluster.
+      `NodePort` and `LoadBalancer` open the Service to the outside and must be asked for with `type:`.
+
+  - id: selector-how
+    difficulty: 1
+    type: choice
+    prompt: How does a Service decide which Pods receive its traffic?
+    options:
+      - text: By a label selector. Pods that carry the selector's labels get the traffic
+        correct: true
+      - text: By a list of Pod names that is written in the Service
+      - text: By name. Pods whose name starts with the Service's name get the traffic
+      - text: By node. All Pods on the same node as the Service get the traffic
+    explain: >-
+      A Service only has a **selector**, for example `app=whoami`. Every Ready Pod in its namespace that carries those
+      labels receives traffic, whatever its name is and whoever created it. A Service does not live on a node.
+
+  - id: expose-fill
+    difficulty: 1
+    type: fill
+    prompt: >-
+      A Deployment named `web` runs Pods that listen on port 80.
+      Type the command that creates a Service for it, listening on port **80** as well.
+    accept:
+      - '(kubectl|k) expose(?=.* --port[= ]80( |$))(?=.* (deploy|deployments?|deployments?\.apps)[ /]web( |$))( (deploy|deployments?|deployments?\.apps)[ /]web| --port[= ]80| --target-port[= ]80| --type[= ]ClusterIP| --name[= ]web| --protocol[= ]TCP)+'
+    answer: kubectl expose deployment web --port=80
+    explain: >-
+      `kubectl expose deployment web --port=80` creates a ClusterIP Service named `web` and copies the Deployment's
+      selector into it. Without `--target-port`, traffic is forwarded to the same port number, 80.
+
+  - id: endpointslice-what
+    difficulty: 1
+    type: choice
+    prompt: Which object holds the list of Pod IP addresses that are behind a Service right now?
+    options:
+      - text: An EndpointSlice
+        correct: true
+      - text: A ReplicaSet
+      - text: A Deployment
+      - text: A Node
+    explain: >-
+      For every Service with a selector, Kubernetes keeps **EndpointSlices** up to date: the addresses of the matching
+      Pods and the port. `kubectl get endpointslices` shows them. A ReplicaSet creates Pods but knows nothing about Services.
+
+  # ---------------------------------------------------------------- core
+  - id: port-vs-targetport
+    difficulty: 2
+    type: choice
+    prompt: |
+      A Service manifest contains this:
+
+      ```yaml
+      ports:
+        - port: 8080
+          targetPort: 80
+      ```
+
+      What does it mean?
+    options:
+      - text: Clients call the Service on port 8080, and it forwards to port 80 of the container
+        correct: true
+      - text: Clients call the Service on port 80, and it forwards to port 8080 of the container
+      - text: The Service listens on both ports, 8080 and 80
+      - text: Port 8080 is opened on every node of the cluster
+    explain: >-
+      `port` is the Service's own port, the one clients use. `targetPort` is the port the container listens on.
+      A port on every node would be a `nodePort`, which only NodePort and LoadBalancer Services have.
+
+  - id: clusterip-outside
+    difficulty: 2
+    type: choice
+    prompt: |
+      `kubectl get service web` shows the type `ClusterIP` and the address `10.43.80.12`. The Pods behind it are healthy.
+
+      In your lab terminal you run `curl http://10.43.80.12` and get no answer. Why?
+    options:
+      - text: A ClusterIP is only reachable from inside the cluster, and the terminal is outside it
+        correct: true
+      - text: A new Service needs a few minutes before its IP address starts to answer
+      - text: A ClusterIP Service accepts calls by DNS name only, never by IP address
+      - text: "`curl` cannot talk to a Service; only `wget` can"
+    explain: >-
+      A ClusterIP is a virtual address that exists only in the forwarding rules of the cluster's nodes.
+      From a Pod, both the IP and the name work at once. From outside you need a NodePort or LoadBalancer Service,
+      or `kubectl port-forward` for a quick test.
+
+  - id: service-facts
+    difficulty: 2
+    type: multi
+    prompt: Which statements about a ClusterIP Service are true? Select **all** that apply.
+    options:
+      - text: Its ClusterIP stays the same while its Pods are replaced
+        correct: true
+      - text: It spreads new connections over the Ready Pods that match its selector
+        correct: true
+      - text: Deleting the Service also deletes its Pods
+      - text: It can only select Pods that were created by a Deployment
+    explain: >-
+      The stable address and the load balancing are the whole point of a Service. A Service does not own Pods:
+      it only selects them by label, so deleting it leaves them running, and any Pod with the right labels is selected,
+      also one you started by hand.
+
+  - id: dns-short-name
+    difficulty: 2
+    type: choice
+    prompt: A Pod in the namespace `shop` calls `http://cart`. Which Service receives the request?
+    options:
+      - text: The Service `cart` in the namespace `shop`
+        correct: true
+      - text: The Service `cart` in the namespace `default`
+      - text: The oldest Service named `cart` in the whole cluster
+      - text: None. A short name never works; the namespace must always be written
+    explain: >-
+      A short name is looked up in the **caller's own namespace**: for this Pod, `cart` means
+      `cart.shop.svc.cluster.local`. A Service in another namespace must be called with its namespace, for example `cart.default`.
+
+  - id: task-expose
+    difficulty: 2
+    type: task
+    prompt: |
+      In the namespace `exam-expose`, a Deployment named `exam-web` runs two Pods. Their containers listen on port 80.
+
+      Create a Service so that other Pods can reach them:
+
+      - name `exam-web`, in the namespace `exam-expose`
+      - type `ClusterIP`
+      - port 80
+    setup: |
+      kubectl delete namespace exam-expose --ignore-not-found >/dev/null 2>&1
+      kubectl create namespace exam-expose >/dev/null
+      kubectl create deployment exam-web --image=traefik/whoami --replicas=2 -n exam-expose >/dev/null
+    check: |
+      [ "$(kubectl get service exam-web -n exam-expose -o jsonpath='{.spec.type}')" = ClusterIP ]
+      [ "$(kubectl get service exam-web -n exam-expose -o jsonpath='{.spec.ports[0].port}')" = 80 ]
+      [ "$(kubectl get endpointslices -n exam-expose -l kubernetes.io/service-name=exam-web -o jsonpath='{.items[*].endpoints[*].addresses[*]}' | wc -w)" -eq 2 ]
+      kubectl run probe-$RANDOM -n exam-expose --rm -i --restart=Never --image=busybox:1.36 --quiet -- wget -qO- -T 3 http://exam-web | grep -q Hostname
+    wait: 90
+    solution: |
+      kubectl expose deployment exam-web --port=80 -n exam-expose
+    hint: "One command creates a Service for an existing Deployment and copies its selector. Do not forget the namespace."
+    explain: >-
+      `kubectl expose deployment exam-web --port=80 -n exam-expose` creates a ClusterIP Service (the default type)
+      with the Deployment's selector. The check looks at the Service **and** at its EndpointSlice: two addresses mean
+      that the Service really found both Pods.
+
+  # ---------------------------------------------------------------- applied
+  - id: load-balancing
+    difficulty: 3
+    type: choice
+    prompt: |
+      The Service `whoami` selects three healthy Pods of the image `traefik/whoami`. You run this command five times:
+
+      ```bash
+      kubectl run tmp-$RANDOM --rm -i --restart=Never --image=busybox:1.36 --quiet -- wget -qO- http://whoami | grep Hostname
+      ```
+
+      What do you see?
+    options:
+      - text: Names of `whoami` Pods, picked at random, so a name can appear more than once
+        correct: true
+      - text: The same `whoami` Pod five times, because a Service always uses its first Pod
+      - text: Five different names, because every call starts a new `whoami` Pod
+      - text: The name of the temporary Pod, `tmp-…`, five times
+    explain: >-
+      Each call is a new connection, and the Service forwards every new connection to one of its three Pods, picked at
+      random. `Hostname` is printed by the Pod that **answered**, not by the temporary Pod that asked, and calling a
+      Service never creates Pods.
+
+  - id: endpointslices-fill
+    difficulty: 3
+    type: fill
+    prompt: Type the command that lists the EndpointSlices of the namespace `shop`.
+    accept:
+      - '(kubectl|k) get (endpointslices?|endpointslices?\.discovery\.k8s\.io) (-n ?|--namespace[= ])shop( -o ?wide)?'
+      - '(kubectl|k) get (-n ?|--namespace[= ])shop (endpointslices?|endpointslices?\.discovery\.k8s\.io)( -o ?wide)?'
+      - '(kubectl|k) (-n ?|--namespace[= ])shop get (endpointslices?|endpointslices?\.discovery\.k8s\.io)( -o ?wide)?'
+    answer: kubectl get endpointslices -n shop
+    explain: >-
+      EndpointSlices live in the same namespace as their Service, so you need `-n shop`. For every Service the list
+      shows the Pod addresses and the port that traffic is forwarded to.
+
+  - id: full-dns-name
+    difficulty: 3
+    type: choice
+    prompt: What is the full DNS name of the Service `cart` in the namespace `shop`?
+    options:
+      - text: "`cart.shop.svc.cluster.local`"
+        correct: true
+      - text: "`shop.cart.svc.cluster.local`"
+      - text: "`cart.svc.shop.cluster.local`"
+      - text: "`svc.cart.shop.cluster.local`"
+    explain: >-
+      The pattern is always `<service>.<namespace>.svc.cluster.local`: first the Service, then its namespace.
+      From any namespace, the shorter `cart.shop` works too.
+
+  - id: task-selector
+    difficulty: 3
+    type: task
+    prompt: |
+      In the namespace `exam-broken`, the Deployment `exam-shop` runs two healthy Pods (port 80).
+      The Service `exam-shop` should send traffic to them, but every call to `http://exam-shop` is refused.
+
+      Find out why, and repair the **Service**. Do not change the Deployment or its Pods.
+    setup: |
+      mkdir -p ~/.zero-to-hero/tmp
+      kubectl delete namespace exam-broken --ignore-not-found >/dev/null 2>&1
+      kubectl create namespace exam-broken >/dev/null
+      kubectl create deployment exam-shop --image=traefik/whoami --replicas=2 -n exam-broken >/dev/null
+      kubectl apply -n exam-broken -f - >/dev/null <<'EOF'
+      apiVersion: v1
+      kind: Service
+      metadata:
+        name: exam-shop
+      spec:
+        selector:
+          app: shop
+        ports:
+          - port: 80
+            targetPort: 80
+      EOF
+      kubectl get deployment exam-shop -n exam-broken -o jsonpath='{.metadata.uid}' > ~/.zero-to-hero/tmp/exam-shop.uid
+    check: |
+      [ "$(kubectl get deployment exam-shop -n exam-broken -o jsonpath='{.metadata.uid}')" = "$(cat ~/.zero-to-hero/tmp/exam-shop.uid)" ]
+      [ "$(kubectl get service exam-shop -n exam-broken -o jsonpath='{.spec.selector.app}')" = exam-shop ]
+      [ "$(kubectl get service exam-shop -n exam-broken -o jsonpath='{.spec.ports[0].port}')" = 80 ]
+      [ "$(kubectl get endpointslices -n exam-broken -l kubernetes.io/service-name=exam-shop -o jsonpath='{.items[*].endpoints[*].addresses[*]}' | wc -w)" -eq 2 ]
+      kubectl run probe-$RANDOM -n exam-broken --rm -i --restart=Never --image=busybox:1.36 --quiet -- wget -qO- -T 3 http://exam-shop | grep -q Hostname
+    wait: 90
+    solution: |
+      kubectl describe service exam-shop -n exam-broken
+      kubectl get pods -n exam-broken --show-labels
+      cat > ~/exam-shop.yaml <<'EOF'
+      apiVersion: v1
+      kind: Service
+      metadata:
+        name: exam-shop
+        namespace: exam-broken
+      spec:
+        selector:
+          app: exam-shop
+        ports:
+          - port: 80
+            targetPort: 80
+      EOF
+      kubectl apply -f ~/exam-shop.yaml
+    hint: "Does the Service have any endpoints? Compare the labels it asks for with the labels the Pods really carry."
+    explain: >-
+      `kubectl describe service exam-shop -n exam-broken` shows no address on its `Endpoints:` line, and the selector `app=shop`.
+      `kubectl get pods -n exam-broken --show-labels` shows that the Pods carry `app=exam-shop`. The selector matched
+      nothing. Applying a manifest with the right selector (or `kubectl edit service`) repairs the Service in place.
+
+  - id: nodeport-url
+    difficulty: 3
+    type: choice
+    prompt: |
+      ```text
+      NAME   TYPE       CLUSTER-IP     EXTERNAL-IP   PORT(S)        AGE
+      web    NodePort   10.43.61.200   <none>        80:30080/TCP   2m
+      ```
+
+      One of the cluster's nodes has the IP address `172.18.0.3`. Which URL reaches this Service from **outside** the cluster?
+    options:
+      - text: "`http://172.18.0.3:30080`"
+        correct: true
+      - text: "`http://172.18.0.3:80`"
+      - text: "`http://10.43.61.200:30080`"
+      - text: "`http://web:30080`"
+    explain: >-
+      `80:30080/TCP` means Service port 80, **node port 30080**. From outside you call a node's IP on the node port.
+      Port 80 belongs to the ClusterIP, and both the ClusterIP and the name `web` only work inside the cluster
+      (there, on port 80).
+
+  # ---------------------------------------------------------------- advanced
+  - id: port-forward-fill
+    difficulty: 4
+    type: fill
+    prompt: >-
+      Type the command that connects port **8080** of your machine to port **80** of the Service named `web`,
+      so that `http://localhost:8080` reaches it for a quick test.
+    accept:
+      - '(kubectl|k) port-forward (service|services|svc)/web 8080:80'
+    answer: kubectl port-forward service/web 8080:80
+    explain: >-
+      `kubectl port-forward service/web 8080:80` opens local port 8080 and connects it to port 80 of the Service
+      (in fact to one Pod behind it). The local port comes first. It runs until you press Ctrl+C,
+      and it is a testing tool, not a way to publish an app.
+
+  - id: two-deployments
+    difficulty: 4
+    type: choice
+    prompt: |
+      Two Deployments run in one namespace. The Pods of `web-old` carry the labels `app=web,version=1`.
+      The Pods of `web-new` carry `app=web,version=2`. A Service in that namespace has this selector:
+
+      ```yaml
+      selector:
+        app: web
+      ```
+
+      Where does the Service send traffic?
+    options:
+      - text: To the Pods of both Deployments
+        correct: true
+      - text: Only to the Pods of `web-old`, because that Deployment existed first
+      - text: To no Pod, because a selector must list every label of a Pod
+      - text: Only to the Pods of the Deployment that has the same name as the Service
+    explain: >-
+      A Pod matches when it carries **every label of the selector**; extra labels on the Pod do not matter.
+      All Pods of both Deployments carry `app=web`, so all of them receive traffic. A Service does not know about
+      Deployments at all. To reach only the new Pods, the selector would also need `version: "2"`.
+
+  - id: types-multi
+    difficulty: 4
+    type: multi
+    prompt: Which statements about Service types are true? Select **all** that apply.
+    options:
+      - text: A NodePort Service also has a ClusterIP, so Pods can still call it by name
+        correct: true
+      - text: A LoadBalancer Service builds on a NodePort Service, which builds on a ClusterIP Service
+        correct: true
+      - text: A node port can be any free port number, for example 8080
+      - text: A NodePort Service opens its port only on the nodes that run one of its Pods
+    explain: >-
+      Each type adds something to the one before: ClusterIP, plus a port on the nodes (NodePort), plus an external
+      load balancer (LoadBalancer). A node port must lie between 30000 and 32767, and it is opened on **every** node:
+      a node without a matching Pod simply forwards to a Pod on another node.
+
+  - id: task-nodeport
+    difficulty: 4
+    type: task
+    prompt: |
+      In the namespace `exam-nodeport`, the Deployment `exam-site` runs two Pods that listen on port 80.
+
+      Make them reachable from outside the cluster:
+
+      - a Service named `exam-site`, in the namespace `exam-nodeport`
+      - type `NodePort`
+      - Service port 80
+      - node port **30180**
+    setup: |
+      kubectl delete namespace exam-nodeport --ignore-not-found >/dev/null 2>&1
+      kubectl create namespace exam-nodeport >/dev/null
+      kubectl create deployment exam-site --image=traefik/whoami --replicas=2 -n exam-nodeport >/dev/null
+    check: |
+      [ "$(kubectl get service exam-site -n exam-nodeport -o jsonpath='{.spec.type}')" = NodePort ]
+      [ "$(kubectl get service exam-site -n exam-nodeport -o jsonpath='{.spec.ports[0].port}')" = 80 ]
+      [ "$(kubectl get service exam-site -n exam-nodeport -o jsonpath='{.spec.ports[0].nodePort}')" = 30180 ]
+      curl -fsS --max-time 5 "http://$(kubectl get node k3d-lab-agent-0 -o jsonpath='{.status.addresses[?(@.type=="InternalIP")].address}'):30180" | grep -q Hostname
+    wait: 90
+    solution: |
+      cat > ~/exam-site.yaml <<'EOF'
+      apiVersion: v1
+      kind: Service
+      metadata:
+        name: exam-site
+        namespace: exam-nodeport
+      spec:
+        type: NodePort
+        selector:
+          app: exam-site
+        ports:
+          - port: 80
+            targetPort: 80
+            nodePort: 30180
+      EOF
+      kubectl apply -f ~/exam-site.yaml
+    hint: "`kubectl expose` cannot choose the node port. Write a manifest with `type: NodePort` and a `nodePort`. Which label do the Pods carry? `kubectl get pods -n exam-nodeport --show-labels` tells you."
+    explain: >-
+      A fixed node port needs a manifest: `type: NodePort`, the selector of the Pods (`app: exam-site`), and in `ports`
+      the three numbers `port: 80`, `targetPort: 80`, `nodePort: 30180`. The check calls
+      `http://<node-ip>:30180` from outside the cluster, exactly as a user would.
+
+  - id: task-targetport
+    difficulty: 4
+    type: task
+    prompt: |
+      In the namespace `exam-ports`, the Deployment `exam-api` runs two healthy Pods. Their containers listen on port **8080**.
+
+      The Service `exam-api` should make them reachable as `http://exam-api` (port 80), and it does have endpoints,
+      but every call is refused.
+
+      Find the mistake in the **Service** and repair it. Leave the Deployment as it is.
+    setup: |
+      kubectl delete namespace exam-ports --ignore-not-found >/dev/null 2>&1
+      kubectl create namespace exam-ports >/dev/null
+      kubectl apply -n exam-ports -f - >/dev/null <<'EOF'
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: exam-api
+      spec:
+        replicas: 2
+        selector:
+          matchLabels:
+            app: exam-api
+        template:
+          metadata:
+            labels:
+              app: exam-api
+          spec:
+            containers:
+              - name: api
+                image: traefik/whoami
+                args: ["--port=8080"]
+                ports:
+                  - containerPort: 8080
+      ---
+      apiVersion: v1
+      kind: Service
+      metadata:
+        name: exam-api
+      spec:
+        selector:
+          app: exam-api
+        ports:
+          - port: 80
+            targetPort: 80
+      EOF
+    check: |
+      [ "$(kubectl get deployment exam-api -n exam-ports -o jsonpath='{.spec.template.spec.containers[0].args[0]}')" = "--port=8080" ]
+      [ "$(kubectl get service exam-api -n exam-ports -o jsonpath='{.spec.ports[0].port}')" = 80 ]
+      [ "$(kubectl get endpointslices -n exam-ports -l kubernetes.io/service-name=exam-api -o jsonpath='{.items[*].endpoints[*].addresses[*]}' | wc -w)" -ge 1 ]
+      kubectl run probe-$RANDOM -n exam-ports --rm -i --restart=Never --image=busybox:1.36 --quiet -- wget -qO- -T 3 http://exam-api | grep -q Hostname
+    wait: 90
+    solution: |
+      kubectl describe service exam-api -n exam-ports
+      cat > ~/exam-api.yaml <<'EOF'
+      apiVersion: v1
+      kind: Service
+      metadata:
+        name: exam-api
+        namespace: exam-ports
+      spec:
+        selector:
+          app: exam-api
+        ports:
+          - port: 80
+            targetPort: 8080
+      EOF
+      kubectl apply -f ~/exam-api.yaml
+    hint: "The Service has endpoints, so its selector is fine. Which port does it forward to, and on which port do the containers listen?"
+    explain: >-
+      `kubectl describe service exam-api -n exam-ports` shows `TargetPort: 80/TCP`, and endpoints that end in `:80`.
+      But the containers listen on 8080, so each Pod refuses the connection. Clients must keep using port 80,
+      so `port` stays 80 and only `targetPort` becomes 8080.
+
+  # ---------------------------------------------------------------- expert
+  - id: no-endpoints-causes
+    difficulty: 5
+    type: multi
+    prompt: |
+      Calls to the Service `api` are refused. `kubectl get endpointslices` shows that the Service has **no endpoints at all**.
+
+      Which of these can be the cause? Select **all** that apply.
+    options:
+      - text: The Service's selector does not match the labels of the Pods
+        correct: true
+      - text: The Pods with the right labels run in another namespace than the Service
+        correct: true
+      - text: The Deployment that creates the Pods was scaled to 0 replicas
+        correct: true
+      - text: The Service's `targetPort` is not the port the containers listen on
+      - text: The Service has the type `ClusterIP` instead of `NodePort`
+    explain: >-
+      Endpoints are the Pods **in the Service's own namespace** that carry the selector's labels. A wrong label,
+      Pods in another namespace, or no Pods at all leave the list empty. A wrong `targetPort` does not: the Pods are
+      still listed, and they refuse the connection themselves. The type only decides from where a Service can be
+      called.
+
+  - id: kube-proxy
+    difficulty: 5
+    type: choice
+    prompt: What is the job of kube-proxy?
+    options:
+      - text: It runs on every node and writes the forwarding rules that redirect a Service's IP to one of its Pods
+        correct: true
+      - text: It is one central load balancer Pod, and all Service traffic of the cluster passes through it
+      - text: It answers DNS questions such as "which IP address belongs to `whoami`?"
+      - text: It finds the Pods that match a Service's selector and writes their addresses into EndpointSlices
+    explain: >-
+      kube-proxy turns Services and EndpointSlices into forwarding rules in each node's kernel. The traffic itself
+      never passes through kube-proxy: the node redirects every new connection straight to a Pod. DNS is the job of
+      CoreDNS, and the EndpointSlices are written by a controller in the control plane.
+
+  - id: headless-dns
+    difficulty: 5
+    type: choice
+    prompt: |
+      ```yaml
+      spec:
+        clusterIP: None
+        selector:
+          app: db
+        ports:
+          - port: 5432
+      ```
+
+      Three Ready Pods carry the label `app=db`. A client Pod asks DNS for the name of this Service. What is the answer?
+    options:
+      - text: The IP addresses of the three Pods
+        correct: true
+      - text: One virtual IP address that spreads the connections over the three Pods
+      - text: Nothing, because a Service without a ClusterIP has no DNS name
+      - text: The IP addresses of the nodes on which the three Pods run
+    explain: >-
+      `clusterIP: None` makes the Service **headless**: no virtual IP and no load balancing. Its DNS name still exists
+      and answers with the addresses of the Pods themselves, so the client connects to a Pod directly.
+      That is what databases with distinct members need.
+
+  - id: task-cross-namespace
+    difficulty: 5
+    type: task
+    prompt: |
+      Two namespaces belong to this task.
+
+      - In `exam-back`, the Service `exam-vault` (port 80) and its Pod are healthy.
+      - In `exam-front`, the Deployment `exam-client` calls that Service every two seconds. Every call fails:
+        its log shows `FAILED` again and again.
+
+      The client takes the address from its environment variable `API_URL`. Its manifest is the file
+      `~/exam-client.yaml` (use the **Files** button or any editor).
+
+      Find out why the calls fail and repair the client, so that the log of `exam-client` shows `OK`.
+      Do not change anything in `exam-back`.
+    setup: |
+      mkdir -p ~/.zero-to-hero/tmp
+      kubectl delete namespace exam-front exam-back --ignore-not-found >/dev/null 2>&1
+      kubectl create namespace exam-front >/dev/null
+      kubectl create namespace exam-back >/dev/null
+      kubectl create deployment exam-vault --image=traefik/whoami -n exam-back >/dev/null
+      kubectl expose deployment exam-vault --port=80 -n exam-back >/dev/null
+      kubectl get service exam-vault -n exam-back -o jsonpath='{.metadata.uid}' > ~/.zero-to-hero/tmp/exam-vault.uid
+      cat > ~/exam-client.yaml <<'EOF'
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: exam-client
+        namespace: exam-front
+      spec:
+        replicas: 1
+        selector:
+          matchLabels:
+            app: exam-client
+        template:
+          metadata:
+            labels:
+              app: exam-client
+          spec:
+            terminationGracePeriodSeconds: 1
+            containers:
+              - name: client
+                image: busybox:1.36
+                env:
+                  - name: API_URL
+                    value: http://exam-vault
+                command: ["sh", "-c", "while true; do wget -qO- -T 2 $API_URL >/dev/null && echo OK || echo FAILED; sleep 2; done"]
+      EOF
+      kubectl apply -f ~/exam-client.yaml >/dev/null
+    check: |
+      [ "$(kubectl get service exam-vault -n exam-back -o jsonpath='{.metadata.uid}')" = "$(cat ~/.zero-to-hero/tmp/exam-vault.uid)" ]
+      [ "$(kubectl get deployment exam-client -n exam-front -o jsonpath='{.status.updatedReplicas}/{.status.readyReplicas}')" = 1/1 ]
+      kubectl exec -n exam-front deployment/exam-client -- sh -c 'wget -qO- -T 3 $API_URL' | grep -q 'Hostname: exam-vault-'
+      kubectl logs -n exam-front -l app=exam-client --tail=1 | grep -q '^OK'
+    wait: 120
+    solution: |
+      sed -i 's#value: http://exam-vault$#value: http://exam-vault.exam-back#' ~/exam-client.yaml
+      kubectl apply -f ~/exam-client.yaml
+    hint: "Read the client's log: which name can it not find? In which namespace does the client run, and in which namespace is the Service?"
+    explain: >-
+      `kubectl logs deployment/exam-client -n exam-front` shows `wget: bad address 'exam-vault'`. The client runs in `exam-front`, so the short name is looked up
+      as `exam-vault.exam-front.svc.cluster.local`, which does not exist. The Service lives in `exam-back`:
+      setting `API_URL` to `http://exam-vault.exam-back` (or the full `…svc.cluster.local` name) and applying the
+      file starts a new client Pod that reaches it.

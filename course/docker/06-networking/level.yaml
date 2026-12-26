@@ -1,0 +1,19 @@
+id: docker-06
+title: Container Networking
+tier: Intermediate
+summary: How containers find and reach each other, and how you control it.
+minutes: 80
+objectives:
+  - Explain why every container has its own IP address and its own `localhost`
+  - Create networks on which containers reach each other **by name**
+  - Isolate groups of containers, and connect one container to two networks
+  - Publish exactly the ports that outsiders need, and no others
+  - Investigate a failed connection with `docker network inspect` and a tools container
+lessons:
+  - 01-own-network-stack
+  - 02-default-bridge
+  - 03-user-defined-networks
+  - 04-isolation-and-connect
+  - 05-publishing-ports
+  - 06-host-and-none
+  - 07-two-tier-app

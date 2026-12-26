@@ -1,0 +1,180 @@
+name: CI
+
+# Every change is checked three ways before the lab image is published:
+#   1. validate  - the course files are well-formed (exam rules, scenes, patterns)
+#   2. verify    - every lab step and hands-on exam task is DONE in a real lab,
+#                  one job per level
+#   3. launchers - start.sh runs the lab for real; start.ps1 parses and
+#                  self-tests on Windows
+# The weekly run catches things that change under us (image tags, tools).
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: '17 4 * * 1'
+  workflow_dispatch:
+    inputs:
+      levels:
+        description: 'Only verify these levels (ids separated by spaces, for example "docker-03 k8s-02"). Leave empty for all.'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: Validate the course
+    runs-on: ubuntu-latest
+    outputs:
+      levels: ${{ steps.levels.outputs.ids }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Install the course tools
+        working-directory: app
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Check structure, exams, patterns and scenes
+        run: node app/tools/validate-course.mjs
+      - name: Check that every script parses
+        run: |
+          for f in app/server/*.js app/tools/*.mjs app/public/js/*.js app/public/js/*/*.js; do node --check "$f"; done
+          bash -n start.sh stop.sh start.command stop.command docker/entrypoint.sh docker/bashrc scripts/dev/verify-level.sh
+      - name: List the levels to verify
+        id: levels
+        env:
+          ONLY: ${{ inputs.levels }}
+        run: |
+          if [ -n "$ONLY" ]; then
+            ids=$(printf '%s\n' $ONLY | jq -R . | jq -sc .)
+          else
+            ids=$(node app/tools/list-levels.mjs)
+          fi
+          echo "ids=$ids" >> "$GITHUB_OUTPUT"
+          echo "Verifying: $ids"
+
+  windows-launcher:
+    name: Windows launcher
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Parse and self-test with Windows PowerShell 5.1
+        shell: powershell
+        run: |
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile("$PWD\scripts\start.ps1", [ref]$null, [ref]$errors) | Out-Null
+          if ($errors.Count -gt 0) { $errors | ForEach-Object { Write-Host $_ }; exit 1 }
+          powershell -NoProfile -ExecutionPolicy Bypass -File scripts\start.ps1 -SelfTest
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Self-test with PowerShell 7
+        shell: pwsh
+        run: |
+          pwsh -NoProfile -File scripts/start.ps1 -SelfTest
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+  build:
+    name: Build the lab
+    needs: validate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - name: Build the lab image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          load: true
+          tags: zth:dev
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Start it with the real launcher
+        run: |
+          ZTH_IMAGE=zth:dev ZTH_NO_OPEN=1 ./start.sh
+          curl -fsS http://localhost:4600/api/bootstrap | jq -e '(.tracks | length) == 2 and (.engine.status == "ready")'
+          ./start.sh status
+          ./start.sh stop
+      - name: Save the image for the verification jobs
+        run: docker save zth:dev | zstd -T0 -3 > "$RUNNER_TEMP/lab-image.tar.zst"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: lab-image
+          path: ${{ runner.temp }}/lab-image.tar.zst
+          retention-days: 1
+          compression-level: 0
+
+  verify:
+    name: Verify ${{ matrix.level }}
+    needs: [validate, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        level: ${{ fromJson(needs.validate.outputs.levels) }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: lab-image
+          path: ${{ runner.temp }}
+      - name: Load the lab image
+        run: zstd -dc "$RUNNER_TEMP/lab-image.tar.zst" | docker load
+      - name: Do every lab step and exam task in a real lab
+        run: scripts/dev/verify-level.sh -v ${{ matrix.level }}
+
+  publish:
+    name: Publish the lab image
+    # Only a complete, fully verified course on the public main branch is published.
+    if: >-
+      github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+      && !github.event.repository.private
+      && (github.event_name != 'workflow_dispatch' || inputs.levels == '')
+    needs: [verify, windows-launcher]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-qemu-action@v4
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Work out the version
+        id: version
+        run: echo "value=$(date -u +%Y.%m.%d)-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+      - name: Describe the image
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: |
+            type=raw,value=latest
+            type=raw,value=${{ steps.version.outputs.value }}
+          labels: |
+            org.opencontainers.image.title=Docker & Kubernetes: Zero to Hero
+            org.opencontainers.image.description=Interactive Docker and Kubernetes course: real terminal, live visualisations, gated exams.
+            org.opencontainers.image.licenses=MIT
+      - name: Build for Intel/AMD and ARM computers, and publish
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            APP_VERSION=${{ steps.version.outputs.value }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

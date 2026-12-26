@@ -1,0 +1,4 @@
+# The tracks of the course, in the order they are shown.
+tracks:
+  - docker
+  - kubernetes

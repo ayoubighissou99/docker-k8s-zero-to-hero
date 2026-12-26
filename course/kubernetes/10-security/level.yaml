@@ -1,0 +1,19 @@
+id: k8s-10
+title: Security and Access Control
+tier: Pro
+summary: Decide who may do what, and stop containers from doing more than they should.
+minutes: 120
+objectives:
+  - Explain how the API server identifies a caller and decides whether to allow a request
+  - Grant exactly the rights an identity needs with Roles, ClusterRoles and bindings, and test them with `kubectl auth can-i --as`
+  - Control which **ServiceAccount** a Pod runs as, and whether it receives an API token
+  - Harden containers with `securityContext`, and make a Pod pass the `restricted` Pod Security Standard
+  - Protect Secrets and combine several layers of defence
+lessons:
+  - 01-who-is-asking
+  - 02-roles-and-bindings
+  - 03-clusterroles-and-least-privilege
+  - 04-pods-and-the-api
+  - 05-security-context
+  - 06-pod-security-standards
+  - 07-secrets-and-defence-in-depth

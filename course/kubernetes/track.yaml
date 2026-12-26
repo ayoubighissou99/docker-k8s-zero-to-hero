@@ -1,0 +1,18 @@
+id: kubernetes
+title: Kubernetes
+tagline: Run containers at scale, and keep them running.
+description: >-
+  Use a real 3-node cluster to go from your first Pod to rolling updates,
+  networking, storage, security and the troubleshooting habits of a professional.
+levels:
+  - 01-first-cluster
+  - 02-pods
+  - 03-deployments
+  - 04-services
+  - 05-configuration
+  - 06-storage
+  - 07-ingress-and-policies
+  - 08-resources-and-health
+  - 09-scheduling-and-workloads
+  - 10-security
+  - 11-production

@@ -1,0 +1,763 @@
+intro: >-
+  Six of the questions are hands-on: you write or repair a Compose project in the terminal and the lab checks the result.
+  For those, create and edit files with the **Files** button or any editor you like.
+
+questions:
+  # ---------------------------------------------------------------- warm-up
+  - id: what-compose-is-for
+    difficulty: 1
+    type: choice
+    prompt: What is Docker Compose for?
+    options:
+      - text: Describing an application made of several containers in one file, and running it with one command
+        correct: true
+      - text: Building images faster than `docker build` can
+      - text: Spreading the containers of an application over several machines
+      - text: Storing images so that teammates can download them
+    explain: >-
+      Compose reads a description of the whole application (`compose.yaml`) and creates the network, the volumes
+      and the containers on **one** Docker engine. It does not replace `docker build`, it is not a registry,
+      and running containers across many machines is the job of an orchestrator such as Kubernetes.
+
+  - id: what-is-a-service
+    difficulty: 1
+    type: choice
+    prompt: In a Compose file, what is a **service**?
+    options:
+      - text: One part of the application - an image plus the settings to run it - that Compose starts containers for
+        correct: true
+      - text: The background program on the host that creates and runs all containers
+      - text: The private network that connects the containers of a project
+      - text: A copy of an image that is kept on a registry
+    explain: >-
+      Each entry under `services:` describes one part of the application: which image, which ports, variables,
+      volumes. Compose starts one container (or several) for it. The background program is the Docker engine,
+      and the network is something Compose creates *for* the services.
+
+  - id: up-detached
+    difficulty: 1
+    type: fill
+    prompt: >-
+      You are in a folder that contains a `compose.yaml`. Type the command that creates and starts the whole
+      project **in the background**.
+    accept:
+      - 'docker[ -]compose up (-d|--detach)'
+    answer: docker compose up -d
+    explain: >-
+      `up` creates whatever is missing (network, volumes, containers) and starts it. `-d` (detached) gives you
+      the prompt back, exactly like `docker run -d`.
+
+  - id: ports-key
+    difficulty: 1
+    type: choice
+    prompt: Which key of a service in `compose.yaml` does the job of the `-p` option of `docker run`?
+    options:
+      - text: "`ports:`"
+        correct: true
+      - text: "`networks:`"
+      - text: "`environment:`"
+      - text: "`volumes:`"
+    explain: >-
+      `ports:` holds a list of `"host:container"` mappings, the same pairs you give to `-p`.
+      `environment:` replaces `-e`, `volumes:` replaces `-v`, and `networks:` replaces `--network`.
+
+  - id: down-removes
+    difficulty: 1
+    type: choice
+    prompt: You run `docker compose down` with no options. What is removed?
+    options:
+      - text: The containers and the network of the project; named volumes are kept
+        correct: true
+      - text: The containers, the network and all named volumes of the project
+      - text: Nothing; the containers are only stopped and can be started again
+      - text: The containers and the images they were started from
+    explain: >-
+      `down` stops and removes the project's containers and its network. Named volumes survive, so the data is
+      still there at the next `up`; only `down -v` deletes them. Stopping without removing is `docker compose stop`.
+
+  # ---------------------------------------------------------------- core
+  - id: container-name
+    difficulty: 2
+    type: choice
+    prompt: |
+      The file `/home/learner/blog/compose.yaml` defines one service named `db`. Inside that folder you run:
+
+      ```bash
+      docker compose up -d
+      ```
+
+      What is the name of the new container?
+    options:
+      - text: "`blog-db-1`"
+        correct: true
+      - text: "`db`"
+      - text: "`compose-db-1`"
+      - text: "`blog_default`"
+    explain: >-
+      Container names follow the pattern `project-service-number`, and the project name is by default the name of
+      the folder that holds the Compose file: `blog`. `blog_default` is the name of the project's **network**.
+
+  - id: reach-by-service-name
+    difficulty: 2
+    type: choice
+    prompt: |
+      A project has two services and no `networks:` section:
+
+      ```yaml
+      services:
+        web:
+          image: my-shop
+          ports:
+            - "8080:80"
+        cache:
+          image: redis:7-alpine
+      ```
+
+      How should the program in `web` connect to Redis (port 6379)?
+    options:
+      - text: At the host name `cache`, port 6379
+        correct: true
+      - text: At `localhost`, port 6379
+      - text: It cannot, until `cache` publishes port 6379 with `ports:`
+      - text: At the IP address of the container, which must be looked up after every start
+    explain: >-
+      Compose puts all services of a project on one network with built-in DNS, where each service answers to its
+      service name. `localhost` inside `web` is the `web` container itself. Publishing a port is only needed for
+      traffic from **outside** the project, never between services.
+
+  - id: what-up-creates
+    difficulty: 2
+    type: multi
+    prompt: |
+      This file is `~/shop/compose.yaml`. You run `docker compose up -d` in `~/shop` for the first time.
+
+      ```yaml
+      services:
+        web:
+          image: nginx:1.27-alpine
+        cache:
+          image: redis:7-alpine
+          volumes:
+            - cache-data:/data
+
+      volumes:
+        cache-data:
+      ```
+
+      Which of these exist afterwards? Select **all** that apply.
+    options:
+      - text: A container named `shop-web-1`
+        correct: true
+      - text: A network named `shop_default`
+        correct: true
+      - text: A volume named `shop_cache-data`
+        correct: true
+      - text: A container named `cache`
+      - text: A volume named `shop_default`
+    explain: >-
+      Everything carries the project name `shop`: containers are `shop-web-1` and `shop-cache-1`, the network is
+      `shop_default`, the volume is `shop_cache-data`. `cache` is only the service name (and the DNS name inside
+      the network), and `default` is the name of the network, not of a volume.
+
+  - id: profile-not-started
+    difficulty: 2
+    type: choice
+    prompt: |
+      A Compose file contains this service, next to two others:
+
+      ```yaml
+        tools:
+          image: busybox:1.36
+          command: sleep infinity
+          profiles:
+            - debug
+      ```
+
+      You run `docker compose up -d`. What happens to `tools`?
+    options:
+      - text: It is not started; it only starts when the profile is switched on, for example with `--profile debug`
+        correct: true
+      - text: It is started first, because services with a profile have priority
+      - text: It is started, but its logs are hidden unless you add `--profile debug`
+      - text: "`up` fails, because a profile must always be chosen on the command line"
+    explain: >-
+      A service with `profiles:` is optional. A plain `up` ignores it and starts only the services without a
+      profile. `docker compose --profile debug up -d` starts those **and** every service of the profile `debug`.
+
+  - id: task-first-project
+    difficulty: 2
+    type: task
+    prompt: |
+      Create a Compose project in a new folder `~/exam-site`:
+
+      - the file is `~/exam-site/compose.yaml`
+      - it has one service named `web`
+      - `web` uses the image `nginx:1.27-alpine`
+      - port `8081` of the lab leads to port `80` of the container
+
+      Start the project in the background. Keep the default project name.
+    setup: |
+      docker compose -p exam-site down -v --remove-orphans >/dev/null 2>&1 || true
+      rm -rf ~/exam-site
+    check: |
+      docker compose -f ~/exam-site/compose.yaml config --services | grep -qx web
+      [ "$(docker inspect -f '{{.State.Running}}' exam-site-web-1 2>/dev/null)" = true ]
+      [ "$(docker inspect -f '{{index .Config.Labels "com.docker.compose.service"}}' exam-site-web-1)" = web ]
+      [ "$(docker inspect -f '{{.Config.Image}}' exam-site-web-1)" = nginx:1.27-alpine ]
+      [ "$(docker inspect -f '{{(index (index .NetworkSettings.Ports "80/tcp") 0).HostPort}}' exam-site-web-1)" = 8081 ]
+      curl -fsS --retry 5 --retry-all-errors --retry-delay 1 --max-time 5 http://localhost:8081 | grep -qi 'nginx'
+    wait: 10
+    solution: |
+      mkdir -p ~/exam-site
+      cat > ~/exam-site/compose.yaml <<'EOF'
+      services:
+        web:
+          image: nginx:1.27-alpine
+          ports:
+            - "8081:80"
+      EOF
+      cd ~/exam-site && docker compose up -d
+    hint: >-
+      The file needs `services:`, then the service name, then `image:` and `ports:`, each level indented by two
+      spaces. `docker compose config` tells you whether Compose can read your file.
+    explain: >-
+      A service needs little more than a name and an image; `ports:` takes a list of `"host:container"` pairs.
+      Because the file is in the folder `exam-site`, the project is named `exam-site` and the container
+      `exam-site-web-1`.
+
+  # ---------------------------------------------------------------- applied
+  - id: down-volumes
+    difficulty: 3
+    type: fill
+    prompt: >-
+      You are in the folder of a Compose project that you want to wipe completely. Type the command that removes
+      its containers and network **and also deletes its named volumes**.
+    accept:
+      - 'docker[ -]compose down (-v|--volumes)'
+    answer: docker compose down -v
+    explain: >-
+      Plain `down` keeps named volumes, to protect your data. `-v` (`--volumes`) deletes them too.
+      There is no undo.
+
+  - id: value-precedence
+    difficulty: 3
+    type: choice
+    prompt: |
+      A project folder contains these two files:
+
+      ```yaml
+      # compose.yaml
+      services:
+        web:
+          image: nginx:1.27-alpine
+          ports:
+            - "${WEB_PORT:-8080}:80"
+      ```
+
+      ```text
+      # .env
+      WEB_PORT=9000
+      ```
+
+      In that folder you run `WEB_PORT=7000 docker compose up -d`. On which port of the host does `web` answer?
+    options:
+      - text: "7000"
+        correct: true
+      - text: "9000"
+      - text: "8080"
+      - text: None; Compose stops because the variable is defined twice
+    explain: >-
+      Compose fills a placeholder from the shell environment first, then from the `.env` file, and uses the
+      default after `:-` only when neither has a value. So the shell's 7000 beats the 9000 of `.env`, which in
+      turn would beat the default 8080.
+
+  - id: override-merge
+    difficulty: 3
+    type: choice
+    prompt: |
+      A project folder contains these two files, and you run `docker compose up -d` in it:
+
+      ```yaml
+      # compose.yaml
+      services:
+        web:
+          image: nginx:1.27-alpine
+      ```
+
+      ```yaml
+      # compose.override.yaml
+      services:
+        web:
+          ports:
+            - "8080:80"
+      ```
+
+      What do you get?
+    options:
+      - text: One `web` container from `nginx:1.27-alpine`, published on port 8080
+        correct: true
+      - text: One `web` container without a published port; an override file is only read when named with `-f`
+      - text: Two `web` containers, one for each file
+      - text: An error, because `web` in the override file has no `image`
+    explain: >-
+      Compose reads `compose.yaml` and, if it exists, `compose.override.yaml`, and **merges** them: the override
+      adds to or replaces settings of the same service. It does not need to repeat `image`, and it does not create
+      a second service. `docker compose config` shows the merged result.
+
+  - id: task-clean-up
+    difficulty: 3
+    type: task
+    prompt: |
+      A Compose project is running from `~/exam-blog/compose.yaml`: a web server, and a database that keeps its
+      data in a named volume.
+
+      The project is no longer needed. Remove **everything** it created: its containers, its network and its
+      named volume.
+
+      Do not delete the folder `~/exam-blog` or the file in it.
+    setup: |
+      mkdir -p ~/exam-blog ~/.zero-to-hero/tmp
+      rm -f ~/.zero-to-hero/tmp/exam-blog.ready
+      docker compose -p exam-blog down -v --remove-orphans >/dev/null 2>&1 || true
+      cat > ~/exam-blog/compose.yaml <<'EOF'
+      services:
+        web:
+          image: nginx:1.27-alpine
+        db:
+          image: redis:7-alpine
+          volumes:
+            - blog-data:/data
+
+      volumes:
+        blog-data:
+      EOF
+      cd ~/exam-blog && docker compose up -d >/dev/null 2>&1 && touch ~/.zero-to-hero/tmp/exam-blog.ready
+    check: |
+      [ -f ~/.zero-to-hero/tmp/exam-blog.ready ]
+      [ -f ~/exam-blog/compose.yaml ]
+      [ -z "$(docker ps -aq --filter label=com.docker.compose.project=exam-blog)" ]
+      ! docker network inspect exam-blog_default >/dev/null 2>&1
+      ! docker volume inspect exam-blog_blog-data >/dev/null 2>&1
+    solution: |
+      cd ~/exam-blog && docker compose down -v
+    hint: "One Compose command removes containers and network. Which option makes it delete the named volumes as well?"
+    explain: >-
+      `docker compose down -v`, run in the project folder, removes the containers, the network and the named
+      volumes of the project. Without `-v` the volume `exam-blog_blog-data` would be left behind.
+
+  - id: task-env-port
+    difficulty: 3
+    type: task
+    prompt: |
+      The project in `~/exam-env` is running. Its `compose.yaml` publishes the service `web` on port
+      `${EXAM_PORT:-8082}`, so at the moment it answers on port 8082.
+
+      Make it answer on port **8083** instead:
+
+      - do **not** change `compose.yaml`
+      - the new port must also be used whenever somebody runs a plain `docker compose up -d` in that folder later
+    setup: |
+      mkdir -p ~/exam-env ~/.zero-to-hero/tmp
+      docker compose -p exam-env down -v --remove-orphans >/dev/null 2>&1 || true
+      rm -f ~/exam-env/.env
+      cat > ~/exam-env/compose.yaml <<'EOF'
+      services:
+        web:
+          image: nginx:1.27-alpine
+          ports:
+            - "${EXAM_PORT:-8082}:80"
+      EOF
+      cksum < ~/exam-env/compose.yaml > ~/.zero-to-hero/tmp/exam-env.sum
+      cd ~/exam-env && docker compose up -d >/dev/null 2>&1
+    check: |
+      [ "$(cksum < ~/exam-env/compose.yaml)" = "$(cat ~/.zero-to-hero/tmp/exam-env.sum)" ]
+      [ "$(docker inspect -f '{{(index (index .NetworkSettings.Ports "80/tcp") 0).HostPort}}' exam-env-web-1 2>/dev/null)" = 8083 ]
+      cd ~/exam-env
+      env -u EXAM_PORT docker compose config --format json | jq -e '.services.web.ports[0].published == "8083"' >/dev/null
+    wait: 10
+    solution: |
+      echo 'EXAM_PORT=8083' > ~/exam-env/.env
+      cd ~/exam-env && docker compose up -d
+    hint: >-
+      Where does Compose look for the value of a `${…}` placeholder, apart from your shell? After changing it,
+      the running container must be recreated.
+    explain: >-
+      A `.env` file next to `compose.yaml` with the line `EXAM_PORT=8083` supplies the value for the placeholder
+      every time, and `docker compose up -d` then recreates `web` with the new port. Setting the variable only in
+      your shell would work once, but not for the next person.
+
+  # ---------------------------------------------------------------- advanced
+  - id: depends-on-started
+    difficulty: 4
+    type: choice
+    prompt: |
+      A service is declared like this, and `db` has no healthcheck:
+
+      ```yaml
+        app:
+          image: my-app
+          depends_on:
+            - db
+      ```
+
+      At `docker compose up -d`, `app` sometimes stops at once with *connection refused*, although Compose
+      reports `db` as `Started` before `app`. Why?
+    options:
+      - text: "`depends_on` in this form waits only until the `db` container has started, not until the database inside accepts connections"
+        correct: true
+      - text: "`depends_on` is ignored when `up` is run with `-d`"
+      - text: Containers of one project cannot talk to each other during the first seconds
+      - text: "`db` must publish its port with `ports:` before `app` can connect"
+    explain: >-
+      *Started* means the main program of the container was launched; a database may need seconds more before it
+      is ready. To wait for *ready*, give `db` a `healthcheck` and write the dependency in its long form with
+      `condition: service_healthy`. Published ports play no role between services.
+
+  - id: env-files
+    difficulty: 4
+    type: multi
+    prompt: |
+      A project folder contains `compose.yaml`, a file `.env` and a file `app.env`. The service `web` has:
+
+      ```yaml
+          env_file:
+            - app.env
+      ```
+
+      Which statements are true? Select **all** that apply.
+    options:
+      - text: Values from `.env` are used to fill `${…}` placeholders in `compose.yaml`
+        correct: true
+      - text: The variables in `app.env` become environment variables inside the `web` container
+        correct: true
+      - text: A variable set in your shell wins over the same variable in `.env`
+        correct: true
+      - text: Every variable in `.env` is automatically set inside every container of the project
+      - text: "`docker compose config` starts the project, to find out the real values"
+    explain: >-
+      `.env` is read by **Compose**, to replace placeholders in the Compose file; a shell variable of the same
+      name has priority. A container only receives what its service lists under `environment:` or `env_file:`.
+      `docker compose config` just prints the final file: it starts nothing.
+
+  - id: scale-fill
+    difficulty: 4
+    type: fill
+    prompt: >-
+      A running project has a service named `worker`. Type the `docker compose up` command that brings the
+      project to **3** containers of `worker`, in the background.
+    accept:
+      - 'docker[ -]compose up (-d|--detach) --scale[ =]worker=3'
+      - 'docker[ -]compose up --scale[ =]worker=3 (-d|--detach)'
+    answer: docker compose up -d --scale worker=3
+    explain: >-
+      `--scale service=number` tells `up` how many containers of that service should exist. Compose adds
+      `worker-2` and `worker-3` next to the one that is running, or removes some if you give a smaller number.
+
+  - id: scale-fixed-port
+    difficulty: 4
+    type: choice
+    prompt: |
+      A service is defined like this:
+
+      ```yaml
+        web:
+          image: nginx:1.27-alpine
+          ports:
+            - "8080:80"
+      ```
+
+      You run `docker compose up -d --scale web=3`. What happens?
+    options:
+      - text: The copies cannot all start - each one asks for host port 8080, and a host port can go to only one container
+        correct: true
+      - text: Three containers start, and Docker spreads the requests on port 8080 over them
+      - text: Three containers start, published on ports 8080, 8081 and 8082
+      - text: Compose refuses to scale any service that has a `ports:` key
+    explain: >-
+      Every copy gets the same settings, so each one asks for host port 8080. Docker can give a host port to one
+      container only; the next copy fails with *port is already allocated*. Docker does not spread requests over
+      containers by itself, and it does not pick neighbouring ports. A service that you scale should not publish
+      a fixed host port: put one entry point (such as a proxy) in front, and let it reach the copies by their
+      service name.
+
+  - id: task-wait-healthy
+    difficulty: 4
+    type: task
+    prompt: |
+      The project in `~/exam-order` has two services. `cache` (Redis) needs a few seconds before it accepts
+      connections. `job` connects to `cache` the moment it starts, and stops with an error if that fails.
+      Right now, `job` has failed.
+
+      Change `~/exam-order/compose.yaml` so that the project starts correctly every time:
+
+      - `cache` gets a healthcheck that runs `redis-cli ping`
+      - `job` is only started once `cache` is **healthy**
+      - do not change the `image` or the `command` of either service
+
+      Then bring the project up, so that both services are running.
+    setup: |
+      mkdir -p ~/exam-order ~/.zero-to-hero/tmp
+      docker compose -p exam-order down -v --remove-orphans >/dev/null 2>&1 || true
+      cat > ~/exam-order/compose.yaml <<'EOF'
+      services:
+        cache:
+          image: redis:7-alpine
+          command: sh -c "sleep 8 && exec redis-server"
+
+        job:
+          image: redis:7-alpine
+          command: redis-cli -h cache subscribe jobs
+          depends_on:
+            - cache
+      EOF
+      cd ~/exam-order && docker compose up -d >/dev/null 2>&1
+    check: |
+      docker compose -f ~/exam-order/compose.yaml config --format json > ~/.zero-to-hero/tmp/exam-order.json
+      jq -e '.services.job.depends_on.cache.condition == "service_healthy"' ~/.zero-to-hero/tmp/exam-order.json >/dev/null
+      jq -e '.services.cache.command | join(" ") | contains("sleep 8 && exec redis-server")' ~/.zero-to-hero/tmp/exam-order.json >/dev/null
+      jq -e '.services.job.command | join(" ") == "redis-cli -h cache subscribe jobs"' ~/.zero-to-hero/tmp/exam-order.json >/dev/null
+      docker inspect -f '{{json .Config.Healthcheck.Test}}' exam-order-cache-1 | grep -q 'redis-cli'
+      [ "$(docker inspect -f '{{.State.Health.Status}}' exam-order-cache-1 2>/dev/null)" = healthy ]
+      [ "$(docker inspect -f '{{.State.Running}}' exam-order-job-1 2>/dev/null)" = true ]
+    wait: 30
+    solution: |
+      cat > ~/exam-order/compose.yaml <<'EOF'
+      services:
+        cache:
+          image: redis:7-alpine
+          command: sh -c "sleep 8 && exec redis-server"
+          healthcheck:
+            test: ["CMD", "redis-cli", "ping"]
+            interval: 2s
+            timeout: 2s
+            retries: 10
+
+        job:
+          image: redis:7-alpine
+          command: redis-cli -h cache subscribe jobs
+          depends_on:
+            cache:
+              condition: service_healthy
+      EOF
+      cd ~/exam-order && docker compose up -d
+    hint: >-
+      Two changes: a `healthcheck:` block for `cache` (remember that it is slow, so allow enough `retries`),
+      and the long form of `depends_on` for `job`, with a `condition`.
+    explain: >-
+      The healthcheck teaches Docker how to ask Redis "are you ready?". `condition: service_healthy` makes
+      Compose hold `job` back until the answer is yes. With the short `depends_on`, `job` started as soon as the
+      `cache` container existed, several seconds too early.
+
+  # ---------------------------------------------------------------- expert
+  - id: stale-image
+    difficulty: 5
+    type: choice
+    prompt: |
+      A service is built from your own code:
+
+      ```yaml
+        api:
+          build: ./api
+      ```
+
+      The project is running. You change a line in `api/app.py` and run `docker compose up -d`.
+      The application still behaves as before. Why?
+    options:
+      - text: The image for `api` already exists, so Compose does not build again; it needs `docker compose up -d --build`
+        correct: true
+      - text: "`build:` only works the first time; later changes need a new service name"
+      - text: Compose rebuilt the image, but a rebuilt image is only used after `docker compose down`
+      - text: The build cache gave back the old layers, so the new code was ignored
+    explain: >-
+      `up` builds an image only when it is **missing**. It does not look at your source files, so after a change
+      it sees nothing to do. `--build` makes it build first; the cache notices the changed file, the image
+      changes, and Compose recreates the `api` container from it.
+
+  - id: unhealthy-start-period
+    difficulty: 5
+    type: choice
+    prompt: |
+      A database needs about 30 seconds to load its data. It has this healthcheck, and `app` waits for it with
+      `condition: service_healthy`:
+
+      ```yaml
+          healthcheck:
+            test: ["CMD", "pg_isready"]
+            interval: 5s
+            timeout: 3s
+            retries: 3
+      ```
+
+      `docker compose up -d` ends with `dependency failed to start: container shop-db-1 is unhealthy`.
+      Which change fixes the start-up, while a database that stops answering **later** is still noticed within
+      about 15 seconds?
+    options:
+      - text: "Add `start_period: 40s` to the healthcheck"
+        correct: true
+      - text: "Raise `retries` to 30"
+      - text: "Remove the healthcheck and keep `condition: service_healthy`"
+      - text: "Lower `interval` to 1s"
+    explain: >-
+      Three failed checks, 5 seconds apart, declare the container `unhealthy` after about 15 seconds: long before
+      the database is ready. During the `start_period`, failed checks are not counted, so the slow start is
+      forgiven while the normal rule (3 failures) still applies afterwards. More `retries` would also get past the
+      start, but would then take minutes to notice a real failure. A shorter `interval` makes it fail even sooner,
+      and without a healthcheck the condition can never be met.
+
+  - id: task-broken-proxy
+    difficulty: 5
+    type: task
+    prompt: |
+      The project in `~/exam-broken` should answer on `http://localhost:8084`: the service `web` (nginx)
+      receives the request and passes it on to the service `api`.
+
+      It was started a moment ago, but port 8084 does not answer. Find out why, fix it, and get the project
+      running.
+
+      - the services keep their names, `web` and `api`
+      - do not publish a port of `api`
+      - do not change the file `default.conf`
+    setup: |
+      mkdir -p ~/exam-broken ~/.zero-to-hero/tmp
+      docker compose -p exam-broken down -v --remove-orphans >/dev/null 2>&1 || true
+      cat > ~/exam-broken/default.conf <<'EOF'
+      server {
+          listen 80;
+          location / {
+              proxy_pass http://api:80;
+          }
+      }
+      EOF
+      cksum < ~/exam-broken/default.conf > ~/.zero-to-hero/tmp/exam-broken.sum
+      cat > ~/exam-broken/compose.yaml <<'EOF'
+      services:
+        web:
+          image: nginx:1.27-alpine
+          ports:
+            - "8084:80"
+          volumes:
+            - ./default.conf:/etc/nginx/conf.d/default.conf:ro
+          networks:
+            - front
+          depends_on:
+            - api
+
+        api:
+          image: traefik/whoami
+          networks:
+            - back
+
+      networks:
+        front:
+        back:
+      EOF
+      cd ~/exam-broken && docker compose up -d >/dev/null 2>&1
+    check: |
+      [ "$(cksum < ~/exam-broken/default.conf)" = "$(cat ~/.zero-to-hero/tmp/exam-broken.sum)" ]
+      [ "$(docker inspect -f '{{.State.Running}}' exam-broken-web-1 2>/dev/null)" = true ]
+      [ "$(docker inspect -f '{{.State.Running}}' exam-broken-api-1 2>/dev/null)" = true ]
+      [ -z "$(docker port exam-broken-api-1)" ]
+      curl -fsS --retry 5 --retry-all-errors --retry-delay 1 --max-time 5 http://localhost:8084 | grep -q "Hostname: $(docker inspect -f '{{.Config.Hostname}}' exam-broken-api-1)"
+    wait: 10
+    solution: |
+      cd ~/exam-broken
+      docker compose ps -a
+      docker compose logs web
+      cat > compose.yaml <<'EOF'
+      services:
+        web:
+          image: nginx:1.27-alpine
+          ports:
+            - "8084:80"
+          volumes:
+            - ./default.conf:/etc/nginx/conf.d/default.conf:ro
+          networks:
+            - front
+          depends_on:
+            - api
+
+        api:
+          image: traefik/whoami
+          networks:
+            - front
+
+      networks:
+        front:
+      EOF
+      docker compose up -d
+    hint: >-
+      Start with `docker compose ps -a`, then read the logs of the service that is not running. Under which
+      condition can one service find another by its name?
+    explain: >-
+      `docker compose ps -a` shows `web` as exited, and its logs say `host not found in upstream "api"`.
+      A service name is only known on a network that both services share, and here `web` was on `front` while
+      `api` was only on `back`. Put them on a common network (or remove the `networks:` keys, so both join the
+      default network), then `docker compose up -d`.
+
+  - id: task-build-stack
+    difficulty: 5
+    type: task
+    prompt: |
+      The folder `~/exam-stack/site` contains a `Dockerfile` and a web page. Write `~/exam-stack/compose.yaml`
+      and start the project, so that:
+
+      - a service `web` runs an image that Compose **builds from `./site`**; port `8085` of the lab leads to
+        port `80` of the container
+      - a service `store` runs `redis:7-alpine`, with a named volume `store-data` mounted at `/data`
+      - `store` has a healthcheck that runs `redis-cli ping`, and `web` is only started once `store` is healthy
+
+      Keep the default project name.
+    setup: |
+      mkdir -p ~/exam-stack/site ~/.zero-to-hero/tmp
+      docker compose -p exam-stack down -v --remove-orphans >/dev/null 2>&1 || true
+      docker rmi exam-stack-web >/dev/null 2>&1 || true
+      rm -f ~/exam-stack/compose.yaml
+      word="zth$(head -c 4 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+      echo "$word" > ~/.zero-to-hero/tmp/exam-stack.word
+      printf '<h1>Exam page %s</h1>\n' "$word" > ~/exam-stack/site/index.html
+      printf 'FROM nginx:1.27-alpine\nCOPY index.html /usr/share/nginx/html/index.html\n' > ~/exam-stack/site/Dockerfile
+    check: |
+      docker compose -f ~/exam-stack/compose.yaml config --format json > ~/.zero-to-hero/tmp/exam-stack.json
+      jq -e '.services.web.build.context | endswith("/exam-stack/site")' ~/.zero-to-hero/tmp/exam-stack.json >/dev/null
+      jq -e '.services.web.depends_on.store.condition == "service_healthy"' ~/.zero-to-hero/tmp/exam-stack.json >/dev/null
+      [ "$(docker inspect -f '{{(index (index .NetworkSettings.Ports "80/tcp") 0).HostPort}}' exam-stack-web-1 2>/dev/null)" = 8085 ]
+      curl -fsS --retry 5 --retry-all-errors --retry-delay 1 --max-time 5 http://localhost:8085 | grep -q "$(cat ~/.zero-to-hero/tmp/exam-stack.word)"
+      docker inspect -f '{{.Config.Image}}' exam-stack-store-1 | grep -q '^redis:7-alpine$'
+      docker inspect -f '{{range .Mounts}}{{.Type}}:{{.Name}}:{{.Destination}} {{end}}' exam-stack-store-1 | grep -q 'volume:exam-stack_store-data:/data '
+      docker inspect -f '{{json .Config.Healthcheck.Test}}' exam-stack-store-1 | grep -q 'redis-cli'
+      [ "$(docker inspect -f '{{.State.Health.Status}}' exam-stack-store-1 2>/dev/null)" = healthy ]
+    wait: 30
+    solution: |
+      cat > ~/exam-stack/compose.yaml <<'EOF'
+      services:
+        web:
+          build: ./site
+          ports:
+            - "8085:80"
+          depends_on:
+            store:
+              condition: service_healthy
+
+        store:
+          image: redis:7-alpine
+          volumes:
+            - store-data:/data
+          healthcheck:
+            test: ["CMD", "redis-cli", "ping"]
+            interval: 3s
+            timeout: 2s
+            retries: 5
+
+      volumes:
+        store-data:
+      EOF
+      cd ~/exam-stack && docker compose up -d
+    hint: >-
+      Go through the list one line at a time: `build:` instead of `image:` for `web`, a top-level `volumes:`
+      section for the named volume, a `healthcheck:` for `store`, and the long form of `depends_on`.
+      `docker compose config` shows whether the file is valid.
+    explain: >-
+      This is a whole small application in one file: `build: ./site` makes Compose build the image
+      (`exam-stack-web`) from the Dockerfile in that folder, the top-level `volumes:` section declares
+      `store-data` (created as `exam-stack_store-data`), and `condition: service_healthy` ties the start of `web`
+      to the healthcheck of `store`.

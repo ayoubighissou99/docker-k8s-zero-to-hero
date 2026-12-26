@@ -1,0 +1,13 @@
+# Keeps the things learners never see up to date: the base image, the Node
+# packages inside the lab, and the CI actions.
+version: 2
+updates:
+  - package-ecosystem: docker
+    directory: /
+    schedule: { interval: weekly }
+  - package-ecosystem: npm
+    directory: /app
+    schedule: { interval: weekly }
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: monthly }

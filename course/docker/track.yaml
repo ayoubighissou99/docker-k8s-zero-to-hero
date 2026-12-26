@@ -1,0 +1,14 @@
+id: docker
+title: Docker
+tagline: Package any application once, run it anywhere.
+description: >-
+  Start from "what is a container?" and finish building small, secure,
+  production-grade images and understanding what the engine does under the hood.
+levels:
+  - 01-hello-containers
+  - 02-working-with-containers
+  - 03-images-and-registries
+  - 04-building-images
+  - 05-data-and-volumes
+  - 06-networking
+  - 07-compose

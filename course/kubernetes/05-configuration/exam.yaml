@@ -1,0 +1,652 @@
+intro: >-
+  Six of the questions are hands-on: you solve them in the terminal and the lab checks the result.
+  Each of them uses its own namespace, so remember `-n`.
+
+questions:
+  # ---------------------------------------------------------------- warm-up
+  - id: what-is-configmap
+    difficulty: 1
+    type: choice
+    prompt: What is a **ConfigMap**?
+    options:
+      - text: An object that stores settings as key-value pairs, outside the image
+        correct: true
+      - text: A copy of a container image that is kept on every node of the cluster
+      - text: A list that says which Pod runs on which node
+      - text: A file inside a container that records its log output
+    explain: >-
+      A ConfigMap holds configuration that is not secret, as keys and values, in an object of its own in the cluster.
+      Pods refer to it by name and receive the values as environment variables or as files.
+      It has nothing to do with images, with placing Pods on nodes, or with logs.
+
+  - id: which-object-password
+    difficulty: 1
+    type: choice
+    prompt: Your app needs the password of its database. Which Kubernetes object is meant to hold it?
+    options:
+      - text: A Secret
+        correct: true
+      - text: A ConfigMap
+      - text: A Service
+      - text: A Namespace
+    explain: >-
+      Secrets are made for sensitive values such as passwords, tokens and keys. A ConfigMap could store the text too,
+      but `kubectl describe` prints its values and everyone who may read ConfigMaps would see the password.
+      Services and Namespaces do not store settings at all.
+
+  - id: create-cm-fill
+    difficulty: 1
+    type: fill
+    prompt: Type the command that creates a ConfigMap named `app-config` with one key, `COLOR`, whose value is `blue`.
+    accept:
+      - '(kubectl|k) create (configmap|cm) app-config --from-literal(=| )["'']?COLOR=["'']?blue["'']?'
+    answer: kubectl create configmap app-config --from-literal=COLOR=blue
+    explain: >-
+      `kubectl create configmap NAME --from-literal=KEY=VALUE` creates a ConfigMap from values typed on the command line.
+      Repeat `--from-literal` to add more keys.
+
+  - id: from-file-key
+    difficulty: 1
+    type: choice
+    prompt: |
+      You run:
+
+      ```bash
+      kubectl create configmap pages --from-file ~/site/index.html
+      ```
+
+      The ConfigMap `pages` now has one key. What is the key called?
+    options:
+      - text: "`index.html`"
+        correct: true
+      - text: "`site`"
+      - text: "`pages`"
+      - text: "`from-file`"
+    explain: >-
+      With `--from-file`, the **file name** becomes the key and the content of the file becomes the value.
+      The folder is not part of the key, and `pages` is the name of the ConfigMap itself.
+
+  - id: base64-what
+    difficulty: 1
+    type: choice
+    prompt: In the output of `kubectl get secret shop-db -o yaml`, one value reads `c2hvcA==`. What has been done to the real value?
+    options:
+      - text: It is base64-encoded, and anyone can decode it without a key
+        correct: true
+      - text: It is encrypted with a key that only the cluster knows
+      - text: It is hashed, so the real value cannot be recovered
+      - text: It is compressed to save space in the cluster's database
+    explain: >-
+      Secret values are shown in base64, which is only another way of writing the same data. `base64 -d` gives the
+      real value back at once (here: `shop`). It is an encoding, not encryption, so base64 alone protects nothing.
+
+  # ---------------------------------------------------------------- core
+  - id: why-outside-image
+    difficulty: 2
+    type: choice
+    prompt: Why should a setting such as the address of the database be kept **out** of the image?
+    options:
+      - text: So that one image can run unchanged in every environment
+        correct: true
+      - text: Because Kubernetes ignores settings that are stored inside an image
+      - text: Because an image can contain programs, but no text files
+      - text: Because an image that contains settings takes much longer to download
+    explain: >-
+      An image should be built once and run everywhere: on a test cluster and in production. With the settings inside,
+      every environment would need its own image, and the image you tested would not be the one you ship.
+      Kubernetes does not ignore what is in an image; it is simply the wrong place for things that change.
+
+  - id: envfrom-meaning
+    difficulty: 2
+    type: choice
+    prompt: |
+      The ConfigMap `shop-config` has two keys, `APP_MODE` and `GREETING`. A container has this in its spec:
+
+      ```yaml
+      envFrom:
+        - configMapRef:
+            name: shop-config
+      ```
+
+      What does the container receive?
+    options:
+      - text: Two environment variables, `APP_MODE` and `GREETING`
+        correct: true
+      - text: One environment variable, `shop-config`, that holds both values
+      - text: Two files, `APP_MODE` and `GREETING`, in its working folder
+      - text: Nothing, until each key is also listed under `env`
+    explain: >-
+      `envFrom` turns **every** key of the ConfigMap into an environment variable with the same name as the key.
+      Files only appear when a ConfigMap is mounted as a volume. `env` with `valueFrom` is the other way to do it:
+      one key at a time, under a name you choose.
+
+  - id: secret-facts
+    difficulty: 2
+    type: multi
+    prompt: Which statements about Secrets are true? Select **all** that apply.
+    options:
+      - text: "`kubectl describe secret` shows the size of each value, not the value"
+        correct: true
+      - text: Text written under `stringData` is stored base64-encoded under `data`
+        correct: true
+      - text: A Pod can only use Secrets of its own namespace
+        correct: true
+      - text: A base64 value can only be decoded with the cluster's private key
+      - text: A Secret can be mounted as files, but not used as environment variables
+    explain: >-
+      `describe` hides Secret values, `stringData` is a convenience for writing plain text that the API server encodes,
+      and references to Secrets are always looked up in the Pod's own namespace. base64 needs no key at all
+      (`base64 -d` decodes it), and a Secret can be used both ways, with `secretKeyRef` or `secretRef` for variables
+      and a `secret` volume for files.
+
+  - id: mounted-keys
+    difficulty: 2
+    type: choice
+    prompt: A ConfigMap with the keys `a.conf`, `b.conf` and `c.conf` is mounted as a volume at `/etc/app`. What does the container find in `/etc/app`?
+    options:
+      - text: Three files, `a.conf`, `b.conf` and `c.conf`, one for each key
+        correct: true
+      - text: One file, named after the ConfigMap, that holds all three values
+      - text: One file, `env`, with the three keys written as variables
+      - text: An empty folder, until the app asks the API server for the keys
+    explain: >-
+      In a mounted ConfigMap every key becomes a file named after the key, and the value becomes the content of the file.
+      The kubelet writes the files before the container starts; the app only has to open them.
+
+  - id: task-create-configmap
+    difficulty: 2
+    type: task
+    prompt: |
+      A namespace named `exam-cm` has been created for you.
+
+      In that namespace, create a ConfigMap named `exam-settings` with exactly these two keys:
+
+      - `MODE` with the value `production`
+      - `LOG_LEVEL` with the value `info`
+    setup: |
+      kubectl delete namespace exam-cm --ignore-not-found >/dev/null 2>&1 || true
+      kubectl create namespace exam-cm >/dev/null
+    check: |
+      [ "$(kubectl get configmap exam-settings -n exam-cm -o jsonpath='{.data.MODE}')" = production ]
+      [ "$(kubectl get configmap exam-settings -n exam-cm -o jsonpath='{.data.LOG_LEVEL}')" = info ]
+      [ "$(kubectl get configmap exam-settings -n exam-cm -o json | jq '.data | length')" = 2 ]
+    wait: 10
+    solution: |
+      kubectl create configmap exam-settings -n exam-cm --from-literal=MODE=production --from-literal=LOG_LEVEL=info
+    hint: "`kubectl create configmap` takes one `--from-literal` per key. Did you create it in the namespace `exam-cm`, with `-n`?"
+    explain: >-
+      Each `--from-literal=KEY=VALUE` adds one pair, and `-n exam-cm` puts the ConfigMap in the right namespace.
+      A manifest with `kind: ConfigMap`, `metadata.namespace: exam-cm` and the two pairs under `data` works just as well.
+
+  # ---------------------------------------------------------------- applied
+  - id: rollout-restart-fill
+    difficulty: 3
+    type: fill
+    prompt: >-
+      A Deployment named `web` gets its settings from a ConfigMap through environment variables, and you have just
+      changed the ConfigMap. Type the command that replaces the Pods of the Deployment, one after another,
+      so that they start with the new values.
+    accept:
+      - '(kubectl|k) rollout restart (deployments?|deploy|deployments?\.apps)[ /]web'
+    answer: kubectl rollout restart deployment web
+    explain: >-
+      Environment variables are copied when a container starts, so running Pods keep the old values.
+      `kubectl rollout restart` replaces the Pods step by step, like a rolling update, and the new Pods read the
+      ConfigMap as it is now.
+
+  - id: predict-printenv
+    difficulty: 3
+    type: choice
+    prompt: |
+      The ConfigMap `shop-config` contains `APP_MODE: dev`. A running Pod named `app` has this in its container spec:
+
+      ```yaml
+      env:
+        - name: MODE
+          valueFrom:
+            configMapKeyRef:
+              name: shop-config
+              key: APP_MODE
+      ```
+
+      Which command prints `dev`?
+    options:
+      - text: "`kubectl exec app -- printenv MODE`"
+        correct: true
+      - text: "`kubectl exec app -- printenv APP_MODE`"
+      - text: "`kubectl exec app -- printenv shop-config`"
+      - text: "`kubectl exec app -- printenv key`"
+    explain: >-
+      `name` is the name of the variable **inside the container**; `key` only says where in the ConfigMap the value is found.
+      So the container has `MODE=dev`, and no variable called `APP_MODE`: asking for `APP_MODE` prints no value.
+      The names of the ConfigMap and of the field `key` never become variables.
+
+  - id: task-decode-secret
+    difficulty: 3
+    type: task
+    prompt: |
+      In the namespace `exam-vault`, a Secret named `exam-door` has a key called `code`.
+
+      Find the **real** value of `code` (the text an application would receive) and write it into the file `~/exam-code.txt`.
+    setup: |
+      mkdir -p ~/.zero-to-hero/tmp
+      rm -f ~/exam-code.txt
+      kubectl delete namespace exam-vault --ignore-not-found >/dev/null 2>&1 || true
+      kubectl create namespace exam-vault >/dev/null
+      word="open-$(head -c 4 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+      echo "$word" > ~/.zero-to-hero/tmp/exam-code.word
+      kubectl create secret generic exam-door -n exam-vault --from-literal=code="$word" --from-literal=owner=night-shift >/dev/null
+    check: |
+      [ -s ~/.zero-to-hero/tmp/exam-code.word ]
+      [ "$(tr -d ' \n\r' < ~/exam-code.txt)" = "$(cat ~/.zero-to-hero/tmp/exam-code.word)" ]
+    wait: 10
+    solution: |
+      kubectl get secret exam-door -n exam-vault -o jsonpath='{.data.code}' | base64 -d > ~/exam-code.txt
+    hint: >-
+      `kubectl get secret … -o yaml` shows the value in base64. That is not the real value yet: it must be decoded.
+      `> ~/exam-code.txt` at the end of a command writes its output into the file.
+    explain: >-
+      `-o jsonpath='{.data.code}'` prints only the base64 text of that key, and `| base64 -d` decodes it.
+      The base64 text itself is not the answer: an application that uses the Secret receives the decoded value.
+      Note how little stands between a reader of the Secret and its content.
+
+  - id: downward-api
+    difficulty: 3
+    type: choice
+    prompt: |
+      A Pod named `worker-7` has this in its container spec:
+
+      ```yaml
+      env:
+        - name: MY_POD
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.name
+      ```
+
+      What does the container find in the variable `MY_POD`?
+    options:
+      - text: "`worker-7`, the name of the Pod itself"
+        correct: true
+      - text: "`metadata.name`, exactly as written"
+      - text: The value of the key `metadata.name` in a ConfigMap named `worker-7`
+      - text: "Nothing: `fieldRef` only works together with a Secret"
+    explain: >-
+      `fieldRef` copies a field of the Pod's own description into the variable. This is the Downward API.
+      `metadata.name` is the name of the Pod, so the value is `worker-7`. No ConfigMap or Secret is involved.
+
+  - id: env-after-change
+    difficulty: 3
+    type: choice
+    prompt: >-
+      The Pods of a Deployment read `GREETING` from a ConfigMap as an **environment variable**. You change the value
+      in the ConfigMap and wait ten minutes. You do nothing else. What do the running Pods have in `GREETING`?
+    options:
+      - text: The old value, because environment variables are set once, when a container starts
+        correct: true
+      - text: The new value, because the kubelet refreshes the variables of running containers
+      - text: The new value, because the Deployment restarted its Pods when the ConfigMap changed
+      - text: Nothing, because the variable is removed until the Pods are restarted
+    explain: >-
+      The value is copied into the container's environment at start, and the environment of a running program cannot be
+      changed from outside. A Deployment does not watch ConfigMaps either, so nothing restarts by itself.
+      Only mounted **files** are refreshed. For variables you need `kubectl rollout restart`.
+
+  # ---------------------------------------------------------------- advanced
+  - id: update-facts
+    difficulty: 4
+    type: multi
+    prompt: A ConfigMap that running Pods use has just been changed. Which statements are true? Select **all** that apply.
+    options:
+      - text: Files from a ConfigMap mounted as a volume get the new content after a delay
+        correct: true
+      - text: Environment variables keep the old value until the Pod is replaced
+        correct: true
+      - text: A file mounted with `subPath` keeps its old content
+        correct: true
+      - text: "`kubectl rollout restart` must be run before a mounted file can change"
+      - text: "If the ConfigMap has `immutable: true`, the change is stored but the Pods ignore it"
+    explain: >-
+      The kubelet rewrites mounted files by itself, within a minute or two, without any restart. Environment variables
+      and `subPath` mounts are never refreshed in a running Pod. And a change to an immutable ConfigMap is not stored
+      at all: the API server refuses it.
+
+  - id: task-fix-config-error
+    difficulty: 4
+    type: task
+    prompt: |
+      In the namespace `exam-broken`, someone applied the Deployment `exam-web` from the file `~/exam-web.yaml`.
+      Its Pod never becomes ready.
+
+      Find out why, and fix it. When you are done:
+
+      - the Deployment `exam-web` has 1 ready Pod
+      - in its container, the environment variable `SITE_NAME` has the value that is stored in the ConfigMap `exam-web-config`
+      - that value still comes from a ConfigMap (do not write the value itself into the Deployment)
+
+      You can edit the file with the **Files** button or any editor.
+    setup: |
+      mkdir -p ~/.zero-to-hero/tmp
+      kubectl delete namespace exam-broken --ignore-not-found >/dev/null 2>&1 || true
+      kubectl create namespace exam-broken >/dev/null
+      name="shop-$(head -c 3 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+      echo "$name" > ~/.zero-to-hero/tmp/exam-web.name
+      kubectl create configmap exam-web-config -n exam-broken --from-literal=SITE_NAME="$name" --from-literal=THEME=light >/dev/null
+      cat > ~/exam-web.yaml <<'EOF'
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: exam-web
+        namespace: exam-broken
+      spec:
+        replicas: 1
+        selector:
+          matchLabels:
+            app: exam-web
+        template:
+          metadata:
+            labels:
+              app: exam-web
+          spec:
+            containers:
+              - name: web
+                image: nginx:1.27-alpine
+                env:
+                  - name: THEME
+                    valueFrom:
+                      configMapKeyRef:
+                        name: exam-web-config
+                        key: THEME
+                  - name: SITE_NAME
+                    valueFrom:
+                      configMapKeyRef:
+                        name: exam-web-confg
+                        key: SITE_NAME
+      EOF
+      kubectl apply -f ~/exam-web.yaml >/dev/null
+    check: |
+      [ -s ~/.zero-to-hero/tmp/exam-web.name ]
+      [ "$(kubectl get deployment exam-web -n exam-broken -o jsonpath='{.status.readyReplicas}')" = 1 ]
+      [ "$(kubectl exec -n exam-broken deploy/exam-web -- printenv SITE_NAME 2>/dev/null)" = "$(cat ~/.zero-to-hero/tmp/exam-web.name)" ]
+      [ -n "$(kubectl get deployment exam-web -n exam-broken -o jsonpath='{.spec.template.spec.containers[0].env[?(@.name=="SITE_NAME")].valueFrom.configMapKeyRef.name}')" ]
+    wait: 90
+    solution: |
+      sed -i 's/exam-web-confg/exam-web-config/' ~/exam-web.yaml
+      kubectl apply -f ~/exam-web.yaml
+    hint: >-
+      Look at the status of the Pod with `kubectl get pods -n exam-broken`, then read the Events at the end of
+      `kubectl describe pod`. Compare the name in the message, letter by letter, with `kubectl get configmaps -n exam-broken`.
+    explain: >-
+      The Pod is in `CreateContainerConfigError`, and its Events say `configmap "exam-web-confg" not found`: one letter
+      is missing in the manifest. Correcting the name in `~/exam-web.yaml` and applying the file again rolls out a
+      new Pod that finds its ConfigMap. Logs would not have helped: no container was ever created.
+
+  - id: config-error-where
+    difficulty: 4
+    type: choice
+    prompt: |
+      `kubectl get pods` shows:
+
+      ```text
+      NAME   READY   STATUS                       RESTARTS   AGE
+      api    0/1     CreateContainerConfigError   0          2m
+      ```
+
+      Where do you find the reason?
+    options:
+      - text: In the Events of `kubectl describe pod api`, because no container was created yet
+        correct: true
+      - text: In `kubectl logs api --previous`, which shows the output of the container that crashed
+      - text: In `kubectl logs api`, because the app prints the missing setting when it starts
+      - text: In `kubectl describe node`, because the node could not download the image
+    explain: >-
+      `CreateContainerConfigError` means the kubelet could not put the container's configuration together, so it never
+      created the container: there are no logs, current or previous. The Events name the missing ConfigMap, Secret or key.
+      A crash would show `CrashLoopBackOff`, and an image problem `ImagePullBackOff`.
+
+  - id: valid-fixes
+    difficulty: 4
+    type: multi
+    prompt: |
+      A bare Pod (it does not belong to a Deployment) is stuck. Its Events say:
+
+      ```text
+      Error: configmap "app-settings" not found
+      ```
+
+      `kubectl get configmaps` lists one ConfigMap of yours, named `app-setting`. Which actions make the Pod start? Select **all** that apply.
+    options:
+      - text: Create a ConfigMap named `app-settings` that has the keys the Pod asks for
+        correct: true
+      - text: Correct the name in the Pod manifest, delete the Pod, and apply the manifest again
+        correct: true
+      - text: Wait, because after some failed tries the kubelet takes the ConfigMap with the closest name
+      - text: "Add `immutable: true` to the ConfigMap `app-setting`"
+    explain: >-
+      The reference and the object must have exactly the same name. You can repair either side: create the object the Pod
+      asks for (the kubelet keeps retrying, so the Pod then starts by itself), or correct the reference. The `env` of an
+      existing Pod cannot be edited, so a bare Pod must be deleted and created again. The kubelet never guesses a name.
+
+  - id: task-mount-page
+    difficulty: 4
+    type: task
+    prompt: |
+      In the namespace `exam-site`, a ConfigMap named `exam-page` holds one key, `index.html`: a web page.
+
+      Create a Pod in that namespace that serves this page:
+
+      - its name is `exam-server`
+      - its image is `nginx:1.27-alpine`
+      - the ConfigMap `exam-page` is mounted as a volume at `/usr/share/nginx/html`
+    setup: |
+      mkdir -p ~/.zero-to-hero/tmp
+      kubectl delete namespace exam-site --ignore-not-found >/dev/null 2>&1 || true
+      kubectl create namespace exam-site >/dev/null
+      word="page-$(head -c 4 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+      echo "$word" > ~/.zero-to-hero/tmp/exam-page.word
+      kubectl create configmap exam-page -n exam-site --from-literal=index.html="<h1>Exam page $word</h1>" >/dev/null
+    check: |
+      [ -s ~/.zero-to-hero/tmp/exam-page.word ]
+      kubectl get pod exam-server -n exam-site -o jsonpath='{.spec.containers[0].image}' | grep -q '^nginx'
+      kubectl get pod exam-server -n exam-site -o json | jq -e '.spec.volumes[] | select(.configMap.name == "exam-page")' >/dev/null
+      kubectl exec -n exam-site exam-server -- wget -qO- -T 3 http://127.0.0.1 2>/dev/null | grep -q "$(cat ~/.zero-to-hero/tmp/exam-page.word)"
+    wait: 90
+    solution: |
+      cat > ~/exam-server.yaml <<'EOF'
+      apiVersion: v1
+      kind: Pod
+      metadata:
+        name: exam-server
+        namespace: exam-site
+      spec:
+        containers:
+          - name: web
+            image: nginx:1.27-alpine
+            volumeMounts:
+              - name: page
+                mountPath: /usr/share/nginx/html
+        volumes:
+          - name: page
+            configMap:
+              name: exam-page
+      EOF
+      kubectl apply -f ~/exam-server.yaml
+    hint: >-
+      Two parts are needed in the Pod spec: a volume under `volumes` whose source is the ConfigMap, and a `volumeMounts`
+      entry in the container with the same name and the `mountPath`. The Pod and the ConfigMap must be in the same namespace.
+    explain: >-
+      `volumes` declares a volume that is filled from the ConfigMap `exam-page`, and `volumeMounts` attaches it at
+      `/usr/share/nginx/html`. The key `index.html` becomes the file `index.html` in that folder, and nginx serves it.
+
+  # ---------------------------------------------------------------- expert
+  - id: cross-namespace
+    difficulty: 5
+    type: choice
+    prompt: |
+      The ConfigMap `db-config` exists in the namespace `shared`. You create a Pod in the namespace `shop` with this in its container spec:
+
+      ```yaml
+      env:
+        - name: DB_HOST
+          valueFrom:
+            configMapKeyRef:
+              name: db-config
+              key: DB_HOST
+      ```
+
+      What happens?
+    options:
+      - text: The Pod is created, but stays in `CreateContainerConfigError`
+        correct: true
+      - text: The Pod starts, because ConfigMap names are valid in the whole cluster
+      - text: The API server refuses to create the Pod, because `shop` has no such ConfigMap
+      - text: The Pod starts with an empty `DB_HOST` and a warning in its Events
+    explain: >-
+      A reference is always looked up in the Pod's **own** namespace, and there is no way to point at another one.
+      In `shop` no `db-config` exists. The API server does not check references when a Pod is created, so the Pod is
+      accepted; the kubelet then fails to start the container and reports `configmap "db-config" not found`.
+      The cure is a ConfigMap `db-config` in the namespace `shop`.
+
+  - id: task-change-and-restart
+    difficulty: 5
+    type: task
+    prompt: |
+      In the namespace `exam-news`, the Deployment `exam-ticker` runs 2 Pods. They take the environment variable
+      `HEADLINE` from the key `HEADLINE` of the ConfigMap `exam-ticker`. Its value is `opening-soon`.
+
+      Change the headline to `sold-out`. When you are done:
+
+      - the ConfigMap `exam-ticker` holds `HEADLINE` = `sold-out`
+      - the Deployment has 2 ready Pods, and **both** have `HEADLINE=sold-out` in their environment
+      - the Deployment still takes the value from the ConfigMap
+    setup: |
+      kubectl delete namespace exam-news --ignore-not-found >/dev/null 2>&1 || true
+      kubectl create namespace exam-news >/dev/null
+      kubectl create configmap exam-ticker -n exam-news --from-literal=HEADLINE=opening-soon >/dev/null
+      kubectl apply -f - >/dev/null <<'EOF'
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: exam-ticker
+        namespace: exam-news
+      spec:
+        replicas: 2
+        selector:
+          matchLabels:
+            app: exam-ticker
+        template:
+          metadata:
+            labels:
+              app: exam-ticker
+          spec:
+            containers:
+              - name: ticker
+                image: nginx:1.27-alpine
+                env:
+                  - name: HEADLINE
+                    valueFrom:
+                      configMapKeyRef:
+                        name: exam-ticker
+                        key: HEADLINE
+      EOF
+      kubectl rollout status deployment/exam-ticker -n exam-news --timeout=60s >/dev/null 2>&1 || true
+    check: |
+      [ "$(kubectl get configmap exam-ticker -n exam-news -o jsonpath='{.data.HEADLINE}')" = sold-out ]
+      [ "$(kubectl get deployment exam-ticker -n exam-news -o jsonpath='{.spec.template.spec.containers[0].env[?(@.name=="HEADLINE")].valueFrom.configMapKeyRef.name}')" = exam-ticker ]
+      [ "$(kubectl get deployment exam-ticker -n exam-news -o jsonpath='{.status.readyReplicas}')" = 2 ]
+      [ "$(kubectl get pods -n exam-news -l app=exam-ticker --no-headers | wc -l)" -eq 2 ]
+      for p in $(kubectl get pods -n exam-news -l app=exam-ticker -o name); do [ "$(kubectl exec -n exam-news "$p" -- printenv HEADLINE 2>/dev/null)" = sold-out ] || exit 1; done
+    wait: 120
+    solution: |
+      kubectl delete configmap exam-ticker -n exam-news
+      kubectl create configmap exam-ticker -n exam-news --from-literal=HEADLINE=sold-out
+      kubectl rollout restart deployment exam-ticker -n exam-news
+    hint: >-
+      Changing the ConfigMap is only half of the work. Check what a Pod really has:
+      `kubectl exec -n exam-news deploy/exam-ticker -- printenv HEADLINE`. When are environment variables read?
+    explain: >-
+      First the ConfigMap must hold the new value: delete and re-create it, apply a manifest, or use `kubectl edit`.
+      But the running Pods copied `HEADLINE` when they started, so they still say `opening-soon`.
+      `kubectl rollout restart deployment exam-ticker -n exam-news` replaces both Pods, and the new ones read `sold-out`.
+
+  - id: reload-needed
+    difficulty: 5
+    type: choice
+    prompt: >-
+      An nginx Pod mounts a ConfigMap that holds its configuration file. You change the ConfigMap. Two minutes later,
+      `kubectl exec` with `cat` shows the **new** file inside the container, but nginx still behaves exactly as before. Why?
+    options:
+      - text: nginx read the file once, at start, and must be restarted to read it again
+        correct: true
+      - text: The kubelet has not finished updating the mounted file and needs more time
+      - text: Files from a mounted ConfigMap are never updated in a running Pod
+      - text: The ConfigMap is immutable, so the API server refused the change
+    explain: >-
+      The new content is already visible in the container, so the kubelet has done its part and the change was accepted.
+      What is missing is the program: nginx reads its configuration only at start. Updated files help only apps that
+      read them again. `kubectl rollout restart` is the simple and safe way to make every Pod use the new file.
+
+  - id: task-wrong-key
+    difficulty: 5
+    type: task
+    prompt: |
+      In the namespace `exam-shop`, the Deployment `exam-front` is running, and Kubernetes reports no error.
+      But customers complain that the shop greets them in the wrong language.
+
+      The app shows whatever it finds in its environment variable `GREETING`. This shop is French, so customers must see
+      the **French** greeting. All greetings are stored in the ConfigMap `exam-front`, which is correct: do not change it.
+
+      The Deployment was applied from the file `~/exam-front.yaml`. Find the mistake and fix it. When you are done:
+
+      - the Deployment `exam-front` has 1 ready Pod
+      - in its container, `GREETING` holds the French greeting, and it still comes from the ConfigMap `exam-front`
+    setup: |
+      kubectl delete namespace exam-shop --ignore-not-found >/dev/null 2>&1 || true
+      kubectl create namespace exam-shop >/dev/null
+      kubectl create configmap exam-front -n exam-shop --from-literal=greeting_en=Welcome --from-literal=greeting_fr=Bienvenue --from-literal=greeting_de=Willkommen >/dev/null
+      cat > ~/exam-front.yaml <<'EOF'
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: exam-front
+        namespace: exam-shop
+      spec:
+        replicas: 1
+        selector:
+          matchLabels:
+            app: exam-front
+        template:
+          metadata:
+            labels:
+              app: exam-front
+          spec:
+            containers:
+              - name: front
+                image: nginx:1.27-alpine
+                env:
+                  - name: GREETING
+                    valueFrom:
+                      configMapKeyRef:
+                        name: exam-front
+                        key: greeting_de
+      EOF
+      kubectl apply -f ~/exam-front.yaml >/dev/null
+      kubectl rollout status deployment/exam-front -n exam-shop --timeout=60s >/dev/null 2>&1 || true
+    check: |
+      [ "$(kubectl get configmap exam-front -n exam-shop -o jsonpath='{.data.greeting_en}/{.data.greeting_fr}/{.data.greeting_de}')" = Welcome/Bienvenue/Willkommen ]
+      [ "$(kubectl get deployment exam-front -n exam-shop -o jsonpath='{.spec.template.spec.containers[0].env[?(@.name=="GREETING")].valueFrom.configMapKeyRef.name}')" = exam-front ]
+      [ "$(kubectl get deployment exam-front -n exam-shop -o jsonpath='{.status.readyReplicas}')" = 1 ]
+      [ "$(kubectl get pods -n exam-shop -l app=exam-front --no-headers | wc -l)" -eq 1 ]
+      [ "$(kubectl exec -n exam-shop deploy/exam-front -- printenv GREETING 2>/dev/null)" = Bienvenue ]
+    wait: 90
+    solution: |
+      sed -i 's/greeting_de/greeting_fr/' ~/exam-front.yaml
+      kubectl apply -f ~/exam-front.yaml
+    hint: >-
+      There is no error to read this time. Compare three things: what the container really has
+      (`kubectl exec … -- printenv GREETING`), which keys the ConfigMap offers (`kubectl describe configmap`),
+      and which key the manifest asks for.
+    explain: >-
+      `printenv GREETING` in the Pod prints `Willkommen`: the German greeting. The ConfigMap has three keys, and the
+      manifest takes `greeting_de` where it should take `greeting_fr`. A wrong but existing key causes no error at all,
+      so only comparing the three places reveals it. Correcting the key and applying the file rolls out a Pod with `Bienvenue`.

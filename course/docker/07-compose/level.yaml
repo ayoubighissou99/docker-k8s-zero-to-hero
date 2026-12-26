@@ -1,0 +1,19 @@
+id: docker-07
+title: Multi-Container Apps with Compose
+tier: Advanced
+summary: Describe a whole application in one file and run it with one command.
+minutes: 110
+objectives:
+  - Describe an application of several containers in a `compose.yaml` file, with its ports, volumes and networks
+  - Run, inspect, change and remove a project with `docker compose up`, `ps`, `logs`, `exec` and `down`
+  - Make services start in the right order with `depends_on` and a `healthcheck`
+  - Keep settings out of the file with `.env`, `${VAR:-default}` and `env_file`
+  - Build your own image inside a project, and adapt a project with `--scale`, `profiles` and override files
+lessons:
+  - 01-one-file
+  - 02-run-a-project
+  - 03-volumes-and-networks
+  - 04-startup-order
+  - 05-configuration
+  - 06-scale-profiles-overrides
+  - 07-capstone

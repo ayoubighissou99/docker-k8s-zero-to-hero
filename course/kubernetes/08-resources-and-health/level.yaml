@@ -1,0 +1,19 @@
+id: k8s-08
+title: Resources, Health and Autoscaling
+tier: Advanced
+summary: Tell Kubernetes what your app needs and how to know it is alive, then let it scale itself.
+minutes: 120
+objectives:
+  - Set CPU and memory **requests** and **limits**, and predict what happens when a container goes over them
+  - Protect a shared namespace with a `LimitRange` and a `ResourceQuota`
+  - Write readiness, liveness and startup probes, and say what each one does when it fails
+  - Make a Pod shut down gracefully
+  - Scale a Deployment automatically with a HorizontalPodAutoscaler
+lessons:
+  - 01-requests-and-limits
+  - 02-over-the-limit
+  - 03-limitrange-and-quota
+  - 04-readiness-probes
+  - 05-liveness-and-startup
+  - 06-graceful-shutdown
+  - 07-autoscaling

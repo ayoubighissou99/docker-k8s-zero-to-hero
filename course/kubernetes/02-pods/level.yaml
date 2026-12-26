@@ -1,0 +1,19 @@
+id: k8s-02
+title: Pods in Depth
+tier: Beginner
+summary: Write Pods as YAML, understand their life cycle, and look inside them.
+minutes: 80
+objectives:
+  - Write a Pod **manifest** and manage it with `kubectl apply`, `get -o yaml` and `delete -f`
+  - Organise Pods with **labels** and pick them out with selectors
+  - Follow a Pod through its life cycle and choose the right `restartPolicy`
+  - Diagnose `ImagePullBackOff` and `CrashLoopBackOff` with `describe` and `logs --previous`
+  - Work inside Pods with `exec`, `port-forward` and `cp`, and run several containers in one Pod
+lessons:
+  - 01-from-commands-to-files
+  - 02-first-manifest
+  - 03-labels-and-annotations
+  - 04-pod-life-cycle
+  - 05-first-failures
+  - 06-working-inside
+  - 07-multi-container-pods

@@ -1,0 +1,521 @@
+intro: >-
+  Five of the questions are hands-on: you solve them in the terminal and the lab checks the result.
+  Some of them start a small private registry for you. Its address is given in the question.
+
+questions:
+  # ---------------------------------------------------------------- warm-up
+  - id: default-tag
+    difficulty: 1
+    type: choice
+    prompt: You run `docker pull redis` and write no tag. Which tag does Docker use?
+    options:
+      - text: "`latest`"
+        correct: true
+      - text: "`stable`"
+      - text: The highest version number in the repository
+      - text: "`default`"
+    explain: >-
+      When a name has no tag, Docker adds `latest`. It does not look for the highest version number:
+      `latest` is an ordinary tag that the publisher puts on whatever image they choose.
+
+  - id: what-is-registry
+    difficulty: 1
+    type: choice
+    prompt: What is a **registry**?
+    options:
+      - text: A server that stores images and hands them out on request
+        correct: true
+      - text: The list of containers that are running on your machine
+      - text: A file in which the Docker engine keeps its settings
+      - text: The part of an image that says which program to start
+    explain: >-
+      A registry is a server that stores images. `docker pull` downloads from one and `docker push` uploads to one.
+      Docker Hub (`docker.io`) is the registry Docker uses when a name does not mention another one.
+
+  - id: official-image
+    difficulty: 1
+    type: choice
+    prompt: Which of these names refers to a **Docker Official Image**?
+    options:
+      - text: "`redis:7-alpine`"
+        correct: true
+      - text: "`bitnami/redis:7.4`"
+      - text: "`ghcr.io/redis/redis:7`"
+      - text: "`localhost:5000/redis:7-alpine`"
+    explain: >-
+      Official images live in the namespace `library` on Docker Hub, and Docker adds that namespace when you write none.
+      So an official image is the only kind you can call with a one-word repository name: `redis`, `nginx`, `alpine`.
+      `bitnami/redis` belongs to the namespace `bitnami`; the other two names point to other registries.
+
+  - id: history-fill
+    difficulty: 1
+    type: fill
+    prompt: Type the command that lists the build steps (and so the layers) of the image `nginx:1.27-alpine`.
+    accept:
+      - 'docker (image )?history( --no-trunc)? nginx:1\.27-alpine'
+      - 'docker (image )?history nginx:1\.27-alpine --no-trunc'
+    answer: docker history nginx:1.27-alpine
+    explain: >-
+      `docker history <image>` prints one line per build step, the newest on top.
+      Steps with a size created a layer; steps with `0B` only changed a setting.
+
+  - id: alpine-suffix
+    difficulty: 1
+    type: choice
+    prompt: What does the ending `-alpine` in the tag `python:3.12-alpine` tell you?
+    options:
+      - text: The image is built on Alpine Linux, a very small Linux distribution
+        correct: true
+      - text: The image is an early test version ("alpha") that is not finished yet
+      - text: The image only runs on computers that have Alpine Linux installed
+      - text: The image was published by a company named Alpine
+    explain: >-
+      `-alpine` names the Linux distribution *inside* the image: Alpine Linux, which is designed to be tiny.
+      It says nothing about your own computer: a container brings its own system files and only shares the kernel
+      with the host.
+
+  # ---------------------------------------------------------------- core
+  - id: full-name
+    difficulty: 2
+    type: choice
+    prompt: Docker completes short image names. What is the full name of `traefik/whoami`?
+    options:
+      - text: "`docker.io/traefik/whoami:latest`"
+        correct: true
+      - text: "`docker.io/library/traefik/whoami:latest`"
+      - text: "`traefik/library/whoami:latest`"
+      - text: "`traefik.docker.io/whoami:latest`"
+    explain: >-
+      The name already has a namespace (`traefik`), so Docker only adds the registry `docker.io` and the tag `latest`.
+      `library` is added only when there is no namespace at all, as in `nginx`.
+
+  - id: latest-meaning
+    difficulty: 2
+    type: choice
+    prompt: Which statement about the tag `latest` is true?
+    options:
+      - text: It is only the default tag name; it points to whatever image the publisher last put it on
+        correct: true
+      - text: It always points to the newest version that exists in the repository
+      - text: Docker refreshes your local `latest` image by itself when a newer one is published
+      - text: Every repository must have a `latest` tag
+    explain: >-
+      `latest` has no special powers. It is the tag Docker assumes when you write none, and the publisher decides
+      where it points (some repositories have no `latest` at all). Docker never updates a local image on its own:
+      you get a newer one only when you pull again.
+
+  - id: digest-facts
+    difficulty: 2
+    type: multi
+    prompt: Which statements about a **digest** (`sha256:…`) are true? Select **all** that apply.
+    options:
+      - text: It is calculated from the content of the image
+        correct: true
+      - text: "`nginx@sha256:…` always means exactly the same image"
+        correct: true
+      - text: The publisher can move a digest to a newer image, as with a tag
+      - text: The person who pushes an image chooses its digest
+    explain: >-
+      A digest is a fingerprint of the content: the same content always gives the same digest, and any change gives
+      a different one. Nobody chooses it and nobody can move it. That is exactly why a name with a digest pins one
+      image for ever, while a tag can be moved.
+
+  - id: sizes-not-adding
+    difficulty: 2
+    type: choice
+    prompt: |
+      `docker images` shows two images:
+
+      ```text
+      nginx:1.27-alpine        76.8MB
+      nginx:1.27-alpine-slim   20.6MB
+      ```
+
+      Yet `docker system df` reports that these images together use about 77 MB, not 97 MB. Why?
+    options:
+      - text: The two images share layers, and a shared layer is stored only once
+        correct: true
+      - text: "`docker system df` only counts images that a container is using"
+      - text: Docker compresses images more strongly when there are several of them
+      - text: The second pull replaced a part of the first image
+    explain: >-
+      `docker images` shows for each image the size of **all** its layers. Here the slim image consists almost
+      entirely of layers that `nginx:1.27-alpine` also uses, and the engine keeps each layer once.
+      `docker system df` counts every layer once, so it shows the real disk use.
+
+  - id: login-purpose
+    difficulty: 2
+    type: choice
+    prompt: What does `docker login registry.example.com` do?
+    options:
+      - text: It checks your user name and password with that registry and remembers them for later pushes and pulls
+        correct: true
+      - text: It downloads every image from that registry that your account is allowed to use
+      - text: It starts a private registry on your own machine and gives it that address
+      - text: It makes that registry the default for all short image names, in place of Docker Hub
+    explain: >-
+      `docker login` only deals with identity: it asks for your user name and password (or token), checks them with
+      the registry and stores them on your machine. It downloads nothing and changes no defaults: short names such
+      as `nginx` still mean Docker Hub.
+
+  - id: task-second-name
+    difficulty: 2
+    type: task
+    prompt: |
+      The image `alpine:3.20` is on this machine.
+
+      Give that same image a second name: `exam-base:stable`. Both names must exist afterwards.
+    setup: |
+      docker rmi exam-base:stable >/dev/null 2>&1 || true
+      docker pull -q alpine:3.20 >/dev/null 2>&1 || true
+    check: |
+      docker image inspect alpine:3.20 >/dev/null 2>&1
+      [ "$(docker image inspect -f '{{.Id}}' exam-base:stable 2>/dev/null)" = "$(docker image inspect -f '{{.Id}}' alpine:3.20)" ]
+    solution: |
+      docker tag alpine:3.20 exam-base:stable
+    hint: "One command sticks a new name on an image you already have: first the existing image, then the new name."
+    explain: >-
+      `docker tag alpine:3.20 exam-base:stable` adds a second name to the existing image. Nothing is copied:
+      `docker images` shows both names with the same ID.
+
+  # ---------------------------------------------------------------- applied
+  - id: hub-names
+    difficulty: 3
+    type: multi
+    prompt: Which of these names refer to an image on **Docker Hub**? Select **all** that apply.
+    options:
+      - text: "`redis:7-alpine`"
+        correct: true
+      - text: "`traefik/whoami`"
+        correct: true
+      - text: "`docker.io/library/nginx:1.27`"
+        correct: true
+      - text: "`localhost:5000/redis:7-alpine`"
+      - text: "`ghcr.io/traefik/whoami`"
+    explain: >-
+      If the part before the first `/` contains a dot or a colon, or is `localhost`, it is a registry address:
+      `localhost:5000` and `ghcr.io` are other registries. In every other case Docker uses `docker.io`,
+      which is Docker Hub. Writing `docker.io` yourself changes nothing.
+
+  - id: push-fill
+    difficulty: 3
+    type: fill
+    prompt: |
+      A registry runs at `localhost:5000`. You have already tagged an image as `localhost:5000/shop:v2`.
+
+      Type the command that uploads it to that registry.
+    accept:
+      - 'docker (image )?push localhost:5000/shop:v2'
+    answer: docker push localhost:5000/shop:v2
+    explain: >-
+      `docker push` takes only the image name. It has no option for the destination: the registry is the first part
+      of the name, here `localhost:5000`.
+
+  - id: stopped-container-blocks
+    difficulty: 3
+    type: choice
+    prompt: |
+      ```text
+      $ docker rmi redis:7-alpine
+      Error response from daemon: conflict: unable to delete redis:7-alpine (must be forced) - container 5d1c0e7a2f3b is using its referenced image 1a2b3c4d5e6f
+      $ docker ps
+      CONTAINER ID   IMAGE     COMMAND   CREATED   STATUS    PORTS     NAMES
+      ```
+
+      `docker ps` lists nothing. Why does Docker still refuse to remove the image?
+    options:
+      - text: A **stopped** container made from the image still exists; `docker ps -a` would show it
+        correct: true
+      - text: The image is damaged and has to be downloaded again first
+      - text: Another image shares layers with it, and shared layers cannot be deleted
+      - text: Images from Docker Hub can only be removed after `docker login`
+    explain: >-
+      An image is protected as long as any container made from it exists, and a stopped container still exists.
+      `docker ps` hides stopped containers; `docker ps -a` shows them. Remove the container, then the image.
+      Shared layers never block `docker rmi`: Docker simply keeps the layers that another image still needs.
+
+  - id: task-load-archive
+    difficulty: 3
+    type: task
+    prompt: |
+      A colleague exported an image with `docker save` and gave you the file `~/exam-parcel.tar`.
+
+      1. Bring the image from that file into your Docker engine.
+      2. Start a container named `exam-parcel` from that image, running in the background.
+
+      The colleague did not tell you the name of the image. Docker will.
+    setup: |
+      mkdir -p ~/.zero-to-hero/tmp
+      docker rm -f exam-parcel exam-parcel-tmp >/dev/null 2>&1 || true
+      docker rmi exam-courier:7.4 >/dev/null 2>&1 || true
+      rm -f ~/exam-parcel.tar
+      docker pull -q alpine:3.20 >/dev/null 2>&1 || true
+      docker run --name exam-parcel-tmp alpine:3.20 sh -c 'echo parcel > /parcel.txt' >/dev/null 2>&1
+      docker commit -c 'CMD ["sleep", "86400"]' exam-parcel-tmp exam-courier:7.4 >/dev/null
+      docker rm exam-parcel-tmp >/dev/null
+      docker image inspect -f '{{.Id}}' exam-courier:7.4 > ~/.zero-to-hero/tmp/exam-courier.id
+      docker save -o ~/exam-parcel.tar exam-courier:7.4
+      docker rmi exam-courier:7.4 >/dev/null
+    check: |
+      [ "$(docker inspect -f '{{.State.Running}}' exam-parcel 2>/dev/null)" = true ]
+      [ "$(docker inspect -f '{{.Image}}' exam-parcel)" = "$(cat ~/.zero-to-hero/tmp/exam-courier.id)" ]
+    solution: |
+      docker load -i ~/exam-parcel.tar
+      docker run -d --name exam-parcel exam-courier:7.4
+    hint: >-
+      Which command is the opposite of `docker save`? Read what it prints: it tells you the name and tag of the
+      image it found in the file.
+    explain: >-
+      `docker load -i ~/exam-parcel.tar` reads the archive and prints `Loaded image: exam-courier:7.4`: the name
+      travelled inside the file. After that it is an image like any other, and `docker run -d --name exam-parcel
+      exam-courier:7.4` starts a container from it.
+
+  - id: task-push-registry
+    difficulty: 3
+    type: task
+    prompt: |
+      A private registry is running on this machine at `localhost:5001` (note the port: it is not 5000).
+
+      Store the image `busybox:1.36` in that registry, in the repository `exam/busybox`, with the tag `1.36`.
+    setup: |
+      docker rm -f -v exam-registry >/dev/null 2>&1 || true
+      docker rmi localhost:5001/exam/busybox:1.36 >/dev/null 2>&1 || true
+      docker pull -q busybox:1.36 >/dev/null 2>&1 || true
+      docker run -d --name exam-registry -p 5001:5000 registry:2 >/dev/null
+      for i in $(seq 1 20); do curl -fsS http://localhost:5001/v2/ >/dev/null 2>&1 && break; sleep 1; done
+    check: |
+      curl -fsS --max-time 5 http://localhost:5001/v2/exam/busybox/tags/list | grep -q '"1.36"'
+    solution: |
+      docker tag busybox:1.36 localhost:5001/exam/busybox:1.36
+      docker push localhost:5001/exam/busybox:1.36
+    hint: >-
+      `docker push` has no option for the destination. The image needs a name that starts with the address of the
+      registry, then the repository, then the tag.
+    explain: >-
+      The destination of a push is the first part of the image name. So you first give the image a name that
+      starts with the registry address, `docker tag busybox:1.36 localhost:5001/exam/busybox:1.36`, and then push
+      that name. Pushing `busybox:1.36` itself would try to reach Docker Hub.
+
+  # ---------------------------------------------------------------- advanced
+  - id: tag-moved
+    difficulty: 4
+    type: multi
+    prompt: |
+      The image called `tool:v1` has no other name. You run:
+
+      ```bash
+      docker tag alpine:3.20 tool:v1
+      ```
+
+      Which statements are true afterwards? Select **all** that apply.
+    options:
+      - text: "`tool:v1` now refers to the same image as `alpine:3.20`"
+        correct: true
+      - text: The image that used to be `tool:v1` still exists, without a name (dangling)
+        correct: true
+      - text: "`docker image prune` would delete the old image, if no container uses it"
+        correct: true
+      - text: The old image was deleted automatically by `docker tag`
+      - text: The name `alpine:3.20` no longer exists
+    explain: >-
+      `docker tag` moves the name `tool:v1` to the Alpine image, which keeps its own name too. The old image is not
+      deleted: it stays on disk without any name, which is called dangling. `docker image prune` removes dangling
+      images that no container uses.
+
+  - id: task-image-in-use
+    difficulty: 4
+    type: task
+    prompt: |
+      The image `exam-legacy:1.0` is no longer needed and must be deleted from this machine. But this command fails:
+
+      ```bash
+      docker rmi exam-legacy:1.0
+      ```
+
+      Find out what is in the way, and fix it so that the image is **really gone** (not only its name).
+
+      The container `exam-keep` has nothing to do with it and must keep running.
+    setup: |
+      mkdir -p ~/.zero-to-hero/tmp
+      docker rm -f exam-keep exam-nightly-report exam-legacy-tmp >/dev/null 2>&1 || true
+      docker rmi exam-legacy:1.0 >/dev/null 2>&1 || true
+      docker pull -q alpine:3.20 >/dev/null 2>&1 || true
+      docker run --name exam-legacy-tmp alpine:3.20 sh -c 'echo legacy > /legacy.txt' >/dev/null 2>&1
+      docker commit exam-legacy-tmp exam-legacy:1.0 >/dev/null
+      docker rm exam-legacy-tmp >/dev/null
+      docker image inspect -f '{{.Id}}' exam-legacy:1.0 > ~/.zero-to-hero/tmp/exam-legacy.id
+      docker run --name exam-nightly-report exam-legacy:1.0 echo "report done" >/dev/null 2>&1
+      docker run -d --name exam-keep alpine:3.20 sleep 86400 >/dev/null
+    check: |
+      ! docker image inspect exam-legacy:1.0 >/dev/null 2>&1
+      ! docker image inspect "$(cat ~/.zero-to-hero/tmp/exam-legacy.id)" >/dev/null 2>&1
+      [ "$(docker inspect -f '{{.State.Running}}' exam-keep 2>/dev/null)" = true ]
+    solution: |
+      docker ps -a
+      docker rm exam-nightly-report
+      docker rmi exam-legacy:1.0
+    hint: >-
+      Read the error message: it names a container. `docker ps` does not show it, so which containers does
+      `docker ps` leave out? Forcing with `-f` only removes the name, not the image: if you did that, remove the
+      container and then prune the nameless image.
+    explain: >-
+      The error says that a container is using the image. It is a **stopped** container, `exam-nightly-report`,
+      which only `docker ps -a` shows. Remove it with `docker rm`, and `docker rmi exam-legacy:1.0` then prints
+      `Untagged` and `Deleted`. `docker rmi -f` would only take the name away and leave the image on disk.
+
+  - id: save-fill
+    difficulty: 4
+    type: fill
+    prompt: >-
+      Type **one** command that writes the two images `api:1.0` and `db:1.0` into a single archive file named
+      `bundle.tar` in the current folder.
+    accept:
+      - 'docker (image )?save (-o ?|--output[ =])(\./)?bundle\.tar (api:1\.0 db:1\.0|db:1\.0 api:1\.0)'
+      - 'docker (image )?save (api:1\.0 db:1\.0|db:1\.0 api:1\.0) (-o ?|--output[ =]|> ?)(\./)?bundle\.tar'
+    answer: docker save -o bundle.tar api:1.0 db:1.0
+    explain: >-
+      `docker save` accepts several images and writes them into one tar archive; `-o` names the file.
+      `docker load -i bundle.tar` on another machine brings back both images, with their names.
+
+  - id: push-denied
+    difficulty: 4
+    type: choice
+    prompt: |
+      You tagged an image of your own as `myweb:v1` and try to upload it. You have not logged in anywhere.
+
+      ```text
+      $ docker push myweb:v1
+      The push refers to repository [docker.io/library/myweb]
+      push access denied, repository does not exist or may require authorization: server message: insufficient_scope: authorization failed
+      ```
+
+      What is the reason?
+    options:
+      - text: The name has no registry part, so the push goes to Docker Hub's `library` namespace, where you may not push
+        correct: true
+      - text: The tag `v1` already exists on Docker Hub, and an existing tag can never be overwritten by anyone
+      - text: An image must first be written to a file with `docker save` before a registry accepts it
+      - text: The private registry on port 5000 is not running, so there is nothing that could receive the image
+    explain: >-
+      The first line of the output shows how Docker completed the name: `docker.io/library/myweb`. `library` is the
+      namespace of the official images, and nobody but Docker may push there. To push to your own registry the name
+      must start with its address (`localhost:5000/myweb:v1`); to push to Docker Hub you need `docker login` and a
+      name in your own namespace (`yourname/myweb:v1`).
+
+  # ---------------------------------------------------------------- expert
+  - id: layer-maths
+    difficulty: 5
+    type: choice
+    prompt: |
+      The image `shop/base:2` has 5 layers, 200 MB in total, and is already on your machine.
+
+      The image `shop/api:2` is built on top of it: the same 5 layers, plus 1 more layer of 10 MB. You pull `shop/api:2`.
+
+      About how much is downloaded, and how much disk space do the two images use together afterwards?
+    options:
+      - text: About 10 MB is downloaded; together they use about 210 MB
+        correct: true
+      - text: About 210 MB is downloaded; together they use about 410 MB
+      - text: About 10 MB is downloaded; together they use about 410 MB
+      - text: About 210 MB is downloaded; together they use about 210 MB
+    explain: >-
+      The engine already has the 5 shared layers, so the pull reports them as `Already exists` and downloads only
+      the new 10 MB layer. Each layer is also stored only once: 200 MB shared plus 10 MB. `docker images` would
+      still show 200 MB and 210 MB, because it counts all layers of each image.
+
+  - id: same-tag-different-image
+    difficulty: 5
+    type: choice
+    prompt: |
+      Two servers were set up with the same command, one in March and one in June:
+
+      ```bash
+      docker run -d --name web nginx:1.27
+      ```
+
+      They behave slightly differently. On both servers you run `docker images --digests`, and you see
+      **different digests** for `nginx:1.27`. What is the most likely explanation, and what would have prevented it?
+    options:
+      - text: Between March and June the publisher moved the tag `1.27` to a newer image; running the image by digest (`nginx@sha256:…`) would have prevented it
+        correct: true
+      - text: A digest is different on every machine by design; both servers run the same image, and nothing needs to be prevented
+      - text: One of the two downloads was damaged on the way; a faster network connection would have prevented it
+      - text: The digest changes each time a container is started from the image; starting both containers at the same moment would have prevented it
+    explain: >-
+      A digest is calculated from the content, so different digests mean different content, on any machine.
+      The tag `1.27` is a movable label: the publisher moved it to a newer bug-fix release between the two pulls.
+      A name with a digest can only ever mean one image, so both servers would have received identical content.
+
+  - id: save-by-id
+    difficulty: 5
+    type: choice
+    prompt: |
+      On machine A (`3f2a9c1b77d0` is the ID of the image `app:1.0`):
+
+      ```text
+      $ docker save -o app.tar 3f2a9c1b77d0
+      ```
+
+      The file is copied to machine B:
+
+      ```text
+      $ docker load -i app.tar
+      Loaded image ID: sha256:3f2a9c1b77d0…
+      $ docker run app:1.0
+      Unable to find image 'app:1.0' locally
+      ```
+
+      What went wrong?
+    options:
+      - text: The image was saved by its ID, so the archive holds no name; on machine B the image exists, but not under the name `app:1.0`
+        correct: true
+      - text: "`docker load` only unpacks the archive; a `docker pull` is needed afterwards to store the image in the engine"
+      - text: The archive is incomplete, because `docker save` leaves out the layers that other images share
+      - text: An archive can only be loaded on the machine on which it was saved
+    explain: >-
+      `docker save` records the names you give it. Given only an ID, it stores the image without any name, and
+      `docker load` reports `Loaded image ID` in place of `Loaded image: app:1.0`. The image is complete (an
+      archive always contains every layer); it is just nameless. Fix it with `docker tag 3f2a9c1b77d0 app:1.0` on
+      machine B, or better, save by `name:tag`.
+
+  - id: task-registry-down
+    difficulty: 5
+    type: task
+    prompt: |
+      A team-mate left you this note:
+
+      > Our shop image is in the team registry. The registry runs **on this machine**, at `localhost:5002`.
+      > Start the shop with: `docker run -d --name exam-webshop localhost:5002/exam/webshop:1.0`
+
+      The command fails. Find out why, repair the cause, and get the container `exam-webshop` running from exactly that image.
+    setup: |
+      mkdir -p ~/.zero-to-hero/tmp
+      docker rm -f exam-webshop exam-webshop-tmp >/dev/null 2>&1 || true
+      docker rm -f -v exam-depot >/dev/null 2>&1 || true
+      docker rmi localhost:5002/exam/webshop:1.0 >/dev/null 2>&1 || true
+      docker pull -q alpine:3.20 >/dev/null 2>&1 || true
+      docker run -d --name exam-depot -p 5002:5000 registry:2 >/dev/null
+      for i in $(seq 1 20); do curl -fsS http://localhost:5002/v2/ >/dev/null 2>&1 && break; sleep 1; done
+      docker run --name exam-webshop-tmp alpine:3.20 sh -c 'echo shop > /shop.txt' >/dev/null 2>&1
+      docker commit -c 'CMD ["sleep", "86400"]' exam-webshop-tmp localhost:5002/exam/webshop:1.0 >/dev/null
+      docker rm exam-webshop-tmp >/dev/null
+      docker push -q localhost:5002/exam/webshop:1.0 >/dev/null
+      docker image inspect -f '{{.Id}}' localhost:5002/exam/webshop:1.0 > ~/.zero-to-hero/tmp/exam-webshop.id
+      docker rmi localhost:5002/exam/webshop:1.0 >/dev/null
+      docker stop exam-depot >/dev/null
+    check: |
+      [ "$(docker inspect -f '{{.State.Running}}' exam-webshop 2>/dev/null)" = true ]
+      [ "$(docker inspect -f '{{.Image}}' exam-webshop)" = "$(cat ~/.zero-to-hero/tmp/exam-webshop.id)" ]
+    solution: |
+      docker ps -a --filter name=exam-depot
+      docker start exam-depot
+      for i in $(seq 1 20); do curl -fsS http://localhost:5002/v2/ >/dev/null 2>&1 && break; sleep 1; done
+      docker run -d --name exam-webshop localhost:5002/exam/webshop:1.0
+    hint: >-
+      Run the command from the note and read the end of the error: nothing answers at `localhost:5002`.
+      A registry is itself a container. Is it running? Remember that `docker ps` hides stopped containers.
+    explain: >-
+      The image is not on this machine, so `docker run` tries to pull it from `localhost:5002`, and the error ends
+      with `connection refused`: no program is listening on that port. The registry is an ordinary container, and
+      `docker ps -a` shows it as `exam-depot`, with the status `Exited`. `docker start exam-depot` brings it back
+      together with the images stored in it, and the command from the note then works.

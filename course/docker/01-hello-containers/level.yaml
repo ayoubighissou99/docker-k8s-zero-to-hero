@@ -1,0 +1,16 @@
+id: docker-01
+title: Hello, Containers
+tier: Beginner
+summary: What containers are, why everyone uses them, and your first ones running.
+minutes: 40
+objectives:
+  - Explain in one sentence what problem containers solve
+  - Tell a container from a virtual machine, and an **image** from a **container**
+  - Run, list, stop, restart and remove containers
+  - Read a container's output with `docker logs`
+lessons:
+  - 01-why-containers
+  - 02-containers-vs-vms
+  - 03-first-container
+  - 04-images-and-containers
+  - 05-container-lifecycle

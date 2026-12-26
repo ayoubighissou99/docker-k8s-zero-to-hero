@@ -1,0 +1,19 @@
+id: k8s-03
+title: Deployments and Self-Healing
+tier: Beginner
+summary: Keep copies of your app running, scale them, and ship new versions without downtime.
+minutes: 90
+objectives:
+  - Explain why real applications run as **Deployments** instead of bare Pods, and how a Deployment, its ReplicaSet and its Pods are linked by labels
+  - Create a Deployment with one command and from a manifest
+  - Watch the cluster replace a lost Pod, and scale an application up and down
+  - Ship a new image with a **rolling update**, and set its pace with `maxSurge` and `maxUnavailable`
+  - Recover from a failed rollout with `kubectl rollout history` and `kubectl rollout undo`
+lessons:
+  - 01-why-deployments
+  - 02-first-deployment
+  - 03-deployment-manifest
+  - 04-self-healing-and-scaling
+  - 05-rolling-updates
+  - 06-rollback
+  - 07-restart-pause-recreate

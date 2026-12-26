@@ -1,0 +1,19 @@
+id: k8s-06
+title: Storage and Stateful Apps
+tier: Intermediate
+summary: Give Pods disks that survive them, and run a database properly.
+minutes: 90
+objectives:
+  - Explain why files written in a container or in an `emptyDir` do not survive
+  - Request storage with a **PersistentVolumeClaim** and mount it in a Pod and in a Deployment
+  - Read the status of claims and volumes, and predict what deleting a claim does to the data
+  - Explain why a database needs a **StatefulSet** instead of a Deployment
+  - Run a database in a StatefulSet and prove that its data survives a deleted Pod
+lessons:
+  - 01-where-data-goes
+  - 02-claims-and-volumes
+  - 03-data-that-survives
+  - 04-modes-and-reclaim
+  - 05-deployments-and-databases
+  - 06-statefulsets
+  - 07-a-real-database

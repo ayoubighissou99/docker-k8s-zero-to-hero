@@ -1,0 +1,689 @@
+intro: >-
+  Five of the questions are hands-on: you solve them in the terminal and the lab checks the result.
+  Each of them works in a namespace of its own, which the question names.
+
+questions:
+  # ---------------------------------------------------------------- warm-up
+  - id: container-fs-restart
+    difficulty: 1
+    type: choice
+    prompt: >-
+      A container writes a file into its own filesystem, not into a volume. The container crashes and
+      Kubernetes restarts it. What happens to the file?
+    options:
+      - text: It is lost, because the new container starts from the image again
+        correct: true
+      - text: It is kept, because the Pod is still the same Pod and only the container is new
+      - text: It is kept until the Pod is deleted
+      - text: It is copied to the node, where the new container finds it again
+    explain: >-
+      A restarted container is a new container made from the image, so everything the old one wrote into its own
+      filesystem is gone. "Kept until the Pod is deleted" describes an `emptyDir` volume, which belongs to the Pod
+      and not to the container.
+
+  - id: what-is-pvc
+    difficulty: 1
+    type: choice
+    prompt: What is a **PersistentVolumeClaim**?
+    options:
+      - text: "A request for storage: how much, and how it may be mounted"
+        correct: true
+      - text: A folder of a node that is mounted directly into a Pod
+      - text: A recipe that tells the cluster how to create volumes on demand
+      - text: A backup copy of the files of a Pod
+    explain: >-
+      A claim is your request: "I need 100Mi that I can read and write". The cluster answers it with a
+      PersistentVolume, the real piece of storage. The recipe for creating volumes is the **StorageClass**,
+      and a folder of a node mounted into a Pod is a `hostPath` volume.
+
+  - id: emptydir-lifetime
+    difficulty: 1
+    type: choice
+    prompt: How long does an `emptyDir` volume exist?
+    options:
+      - text: As long as its Pod exists, even if containers restart
+        correct: true
+      - text: Until the container that uses it restarts for the first time
+      - text: Until its claim is deleted
+      - text: As long as the node exists, even after the Pod is gone
+    explain: >-
+      An `emptyDir` is created when the Pod is placed on a node and removed when the Pod is deleted.
+      It has no claim, and it does not stay on the node afterwards: that would be a `hostPath` volume.
+
+  - id: get-pvc
+    difficulty: 1
+    type: fill
+    prompt: Type the command that lists the PersistentVolumeClaims of the current namespace.
+    accept:
+      - '(kubectl|k) get (pvc|persistentvolumeclaims?)'
+    answer: kubectl get pvc
+    explain: "`pvc` is the short name of `persistentvolumeclaim`. The `STATUS` column shows `Pending` or `Bound`."
+
+  - id: sts-names
+    difficulty: 1
+    type: choice
+    prompt: A StatefulSet named `db` has 3 replicas. What are its Pods called?
+    options:
+      - text: "`db-0`, `db-1` and `db-2`"
+        correct: true
+      - text: "`db-1`, `db-2` and `db-3`"
+      - text: "`db-` followed by random letters, such as `db-7c9f6d5b8-x2xkq`"
+      - text: "`db-a`, `db-b` and `db-c`"
+    explain: >-
+      The Pods of a StatefulSet are named after the StatefulSet plus a number that starts at **0**.
+      Random endings are what a Deployment gives its Pods.
+
+  # ---------------------------------------------------------------- core
+  - id: pending-claim
+    difficulty: 2
+    type: choice
+    prompt: >-
+      In this lab you apply a new claim named `notes`. No Pod uses it yet. `kubectl get pvc notes` shows the
+      status `Pending`, and the `VOLUME` column is empty. What is going on?
+    options:
+      - text: "Nothing is wrong: a volume is created once a Pod uses the claim"
+        correct: true
+      - text: The nodes have no free disk space left for a new volume of this size
+      - text: The claim asks for an access mode that this kind of storage cannot offer
+      - text: The provisioner has crashed and must be restarted before claims can bind
+    explain: >-
+      The StorageClass `local-path` has the volume binding mode `WaitForFirstConsumer`: a volume is a folder on one
+      node, so the provisioner waits until a Pod uses the claim and the scheduler has chosen the node.
+      `kubectl describe pvc notes` says exactly that in its Events. A claim that no Pod uses stays `Pending` for ever,
+      and that is not an error.
+
+  - id: who-creates-pv
+    difficulty: 2
+    type: choice
+    prompt: With dynamic provisioning, who creates the PersistentVolume that answers your claim?
+    options:
+      - text: The provisioner named in the StorageClass, automatically
+        correct: true
+      - text: You, with a second manifest of the kind PersistentVolume
+      - text: The Pod, the first time it writes a file into the mount
+      - text: The Deployment controller, when it creates the Pod
+    explain: >-
+      You only write the claim. The StorageClass names a **provisioner**, a program that creates a matching volume
+      on demand; Kubernetes then binds the claim to it. Writing PersistentVolume manifests by hand is the old,
+      static way, and Pods and Deployments never create volumes.
+
+  - id: task-claim
+    difficulty: 2
+    type: task
+    prompt: |
+      The namespace `exam-claim` exists and is empty. Create a PersistentVolumeClaim in it:
+
+      - its name is `exam-data`
+      - it asks for `200Mi` of storage
+      - its access mode is `ReadWriteOnce`
+
+      Do not use the claim in a Pod.
+    setup: |
+      kubectl delete ns exam-claim --ignore-not-found >/dev/null 2>&1
+      kubectl create ns exam-claim >/dev/null
+    check: |
+      [ "$(kubectl get pvc exam-data -n exam-claim -o jsonpath='{.spec.resources.requests.storage}' 2>/dev/null)" = 200Mi ]
+      kubectl get pvc exam-data -n exam-claim -o jsonpath='{.spec.accessModes[*]}' | grep -qw ReadWriteOnce
+      [ "$(kubectl get pvc exam-data -n exam-claim -o jsonpath='{.spec.storageClassName}')" = local-path ]
+    wait: 10
+    solution: |
+      cat <<'EOF' | kubectl apply -f -
+      apiVersion: v1
+      kind: PersistentVolumeClaim
+      metadata:
+        name: exam-data
+        namespace: exam-claim
+      spec:
+        accessModes:
+          - ReadWriteOnce
+        resources:
+          requests:
+            storage: 200Mi
+      EOF
+    hint: >-
+      Write a manifest of the kind `PersistentVolumeClaim` and apply it with `-n exam-claim`
+      (or put `namespace: exam-claim` under `metadata`). Leave the StorageClass out: the default one is right.
+    explain: >-
+      A claim needs a name, `accessModes` and `resources.requests.storage`. Without `storageClassName` it gets the
+      default class, `local-path`. The claim stays `Pending`, which is normal here: no Pod uses it yet.
+
+  - id: rwo-meaning
+    difficulty: 2
+    type: choice
+    prompt: What does the access mode `ReadWriteOnce` allow?
+    options:
+      - text: Read-write mounting by a single node, for one or several Pods on it
+        correct: true
+      - text: Read-write mounting by exactly one Pod in the whole cluster, never two
+      - text: Writing to the volume one single time, and only reading it afterwards
+      - text: Read-write mounting by Pods on any number of nodes at the same time
+    explain: >-
+      "Once" means one **node**, not one Pod and not one write. Exactly one Pod is `ReadWriteOncePod`,
+      and many nodes at the same time is `ReadWriteMany`, which needs storage that several machines can reach.
+
+  - id: sts-facts
+    difficulty: 2
+    type: multi
+    prompt: Which statements about a StatefulSet are true? Select **all** that apply.
+    options:
+      - text: A replaced Pod gets the same name as the Pod it replaces
+        correct: true
+      - text: Each Pod gets a claim of its own, made from `volumeClaimTemplates`
+        correct: true
+      - text: Its Pods are created one after the other, in order
+        correct: true
+      - text: It copies the data of the first Pod to the other Pods
+      - text: Deleting the StatefulSet also deletes the claims of its Pods
+    explain: >-
+      Stable names, one claim per Pod and a fixed order are what a StatefulSet adds. It never copies data between
+      Pods (that is the job of the database itself), and it leaves the claims in place when it is scaled down or
+      deleted, so that no data is lost by accident.
+
+  # ---------------------------------------------------------------- applied
+  - id: deployment-shared-claim
+    difficulty: 3
+    type: choice
+    prompt: >-
+      A Deployment has `replicas: 3`. Its Pod template mounts the claim `data`.
+      All three Pods are Running. How do they use the storage?
+    options:
+      - text: All three Pods mount the same volume and see the same files
+        correct: true
+      - text: Each Pod gets its own copy of the claim, with its own files
+      - text: Only the first Pod has the volume, and the other two have an empty folder
+      - text: Each Pod gets a new claim, named after the Pod
+    explain: >-
+      Every Pod of a Deployment is made from the same template, and the template names one claim. So all replicas
+      share one volume: harmless for files that are only read, a disaster for a database. One claim per Pod,
+      named after the Pod, is what a StatefulSet does with `volumeClaimTemplates`.
+
+  - id: scale-sts
+    difficulty: 3
+    type: fill
+    prompt: A StatefulSet named `kv` runs 2 replicas. Type the command that changes it to 3 replicas.
+    accept:
+      - '(kubectl|k) scale (statefulsets?|sts|statefulsets?\.apps)[ /]kv --replicas[= ]3'
+      - '(kubectl|k) scale --replicas[= ]3 (statefulsets?|sts|statefulsets?\.apps)[ /]kv'
+    answer: kubectl scale statefulset kv --replicas=3
+    explain: >-
+      `kubectl scale` works on a StatefulSet as it does on a Deployment. The new Pod is `kv-2`, and it gets a new
+      claim made from the claim template.
+
+  - id: task-archive
+    difficulty: 3
+    type: task
+    prompt: |
+      In the namespace `exam-archive` there is a claim named `exam-archive`. A Pod stored the file `report.txt`
+      in it some time ago. That Pod no longer exists. One line of the file contains a **code word**.
+
+      1. In that namespace, create a Pod named `exam-reader` that keeps running and mounts the claim at `/archive`.
+         Any image that keeps running will do, for example `nginx:1.27-alpine`.
+      2. Save the code word in the file `~/exam-codeword.txt`.
+    setup: |
+      mkdir -p ~/.zero-to-hero/tmp
+      rm -f ~/exam-codeword.txt
+      kubectl delete ns exam-archive --ignore-not-found >/dev/null 2>&1
+      kubectl create ns exam-archive >/dev/null
+      word="zth$(head -c 4 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+      echo "$word" > ~/.zero-to-hero/tmp/exam-archive.word
+      kubectl apply -f - >/dev/null <<EOF
+      apiVersion: v1
+      kind: PersistentVolumeClaim
+      metadata:
+        name: exam-archive
+        namespace: exam-archive
+      spec:
+        accessModes:
+          - ReadWriteOnce
+        resources:
+          requests:
+            storage: 50Mi
+      ---
+      apiVersion: v1
+      kind: Pod
+      metadata:
+        name: exam-seed
+        namespace: exam-archive
+      spec:
+        restartPolicy: Never
+        containers:
+          - name: seed
+            image: busybox:1.36
+            command: ["sh", "-c", "printf 'Monthly report\nthe code word is: $word\nend of report\n' > /archive/report.txt"]
+            volumeMounts:
+              - name: archive
+                mountPath: /archive
+        volumes:
+          - name: archive
+            persistentVolumeClaim:
+              claimName: exam-archive
+      EOF
+      kubectl wait -n exam-archive --for=jsonpath='{.status.phase}'=Succeeded pod/exam-seed --timeout=100s >/dev/null 2>&1
+      kubectl delete pod exam-seed -n exam-archive >/dev/null 2>&1
+    check: |
+      [ "$(kubectl get pod exam-reader -n exam-archive -o jsonpath='{.status.phase}' 2>/dev/null)" = Running ]
+      VOL=$(kubectl get pod exam-reader -n exam-archive -o jsonpath='{.spec.volumes[?(@.persistentVolumeClaim.claimName=="exam-archive")].name}')
+      [ -n "$VOL" ]
+      kubectl get pod exam-reader -n exam-archive -o jsonpath="{.spec.containers[*].volumeMounts[?(@.name==\"$VOL\")].mountPath}" | tr ' ' '\n' | grep -qx /archive
+      grep -q "$(cat ~/.zero-to-hero/tmp/exam-archive.word)" ~/exam-codeword.txt
+    wait: 120
+    solution: |
+      cat <<'EOF' | kubectl apply -f -
+      apiVersion: v1
+      kind: Pod
+      metadata:
+        name: exam-reader
+        namespace: exam-archive
+      spec:
+        containers:
+          - name: reader
+            image: nginx:1.27-alpine
+            volumeMounts:
+              - name: archive
+                mountPath: /archive
+        volumes:
+          - name: archive
+            persistentVolumeClaim:
+              claimName: exam-archive
+      EOF
+      kubectl wait -n exam-archive --for=condition=Ready pod/exam-reader --timeout=120s
+      kubectl exec -n exam-archive exam-reader -- cat /archive/report.txt | sed -n 's/.*code word is: //p' > ~/exam-codeword.txt
+    hint: >-
+      A Pod uses a claim with a `persistentVolumeClaim` entry under `volumes` and a matching `volumeMounts` entry.
+      Once the Pod runs, `kubectl exec … -- cat` shows the file. To write a word into a file:
+      `echo theword > ~/exam-codeword.txt`.
+    explain: >-
+      The claim and its volume outlived the Pod that wrote the file. Any new Pod that names the claim under
+      `volumes` (`persistentVolumeClaim.claimName`) and mounts it gets the same files back. Then
+      `kubectl exec -n exam-archive exam-reader -- cat /archive/report.txt` shows the code word.
+
+  - id: pod-dns
+    difficulty: 3
+    type: choice
+    prompt: >-
+      The StatefulSet `kv` uses the headless Service `kv`. Both are in the namespace `default`.
+      From another Pod in that namespace, which name always leads to the **second** Pod of the StatefulSet?
+    options:
+      - text: "`kv-1.kv`"
+        correct: true
+      - text: "`kv-2.kv`"
+      - text: "`kv.kv-1`"
+      - text: "`kv-1`"
+    explain: >-
+      Each Pod of a StatefulSet gets the DNS name `<pod>.<headless service>`. Pods are numbered from 0, so the second
+      one is `kv-1`, and its name is `kv-1.kv` (in full `kv-1.kv.default.svc.cluster.local`).
+      A Pod name alone, such as `kv-1`, is not a DNS name.
+
+  - id: delete-claim-in-use
+    difficulty: 3
+    type: choice
+    prompt: |
+      A Pod is running and uses the claim `notes`. You run:
+
+      ```bash
+      kubectl delete pvc notes --wait=false
+      ```
+
+      What do you find when you look right afterwards?
+    options:
+      - text: The claim still exists, as `Terminating`, and the Pod keeps working
+        correct: true
+      - text: The claim is gone, and the Pod that used it was deleted together with it
+      - text: The claim is gone, and the Pod now sees an empty folder
+      - text: Nothing changed, because the command was refused with an error
+    explain: >-
+      Kubernetes protects a claim that a Pod is using. The delete request is accepted, but the claim only gets the
+      status `Terminating`. It is really removed, and its reclaim policy applied, when the last Pod that uses it
+      is gone. Until then the Pod reads and writes as before.
+
+  # ---------------------------------------------------------------- advanced
+  - id: task-pending
+    difficulty: 4
+    type: task
+    prompt: |
+      In the namespace `exam-pending`, the Pod `exam-cache` should be running. It has been `Pending` ever since
+      it was created.
+
+      Find out why, and fix it. In the end:
+
+      - the Pod `exam-cache` is `Running`
+      - it mounts a claim named `exam-cache-data` at `/data`, and that claim is `Bound`
+
+      The manifest that was applied is in `~/exam-pending.yaml`. You may change it, and you may delete objects
+      and create them again.
+    setup: |
+      kubectl delete ns exam-pending --ignore-not-found >/dev/null 2>&1
+      kubectl create ns exam-pending >/dev/null
+      cat > ~/exam-pending.yaml <<'EOF'
+      apiVersion: v1
+      kind: PersistentVolumeClaim
+      metadata:
+        name: exam-cache-data
+        namespace: exam-pending
+      spec:
+        storageClassName: fast-ssd
+        accessModes:
+          - ReadWriteOnce
+        resources:
+          requests:
+            storage: 100Mi
+      ---
+      apiVersion: v1
+      kind: Pod
+      metadata:
+        name: exam-cache
+        namespace: exam-pending
+      spec:
+        containers:
+          - name: redis
+            image: redis:7-alpine
+            volumeMounts:
+              - name: data
+                mountPath: /data
+        volumes:
+          - name: data
+            persistentVolumeClaim:
+              claimName: exam-cache-data
+      EOF
+      kubectl apply -f ~/exam-pending.yaml >/dev/null
+    check: |
+      [ "$(kubectl get pod exam-cache -n exam-pending -o jsonpath='{.status.phase}' 2>/dev/null)" = Running ]
+      [ "$(kubectl get pvc exam-cache-data -n exam-pending -o jsonpath='{.status.phase}')" = Bound ]
+      VOL=$(kubectl get pod exam-cache -n exam-pending -o jsonpath='{.spec.volumes[?(@.persistentVolumeClaim.claimName=="exam-cache-data")].name}')
+      [ -n "$VOL" ]
+      kubectl get pod exam-cache -n exam-pending -o jsonpath="{.spec.containers[*].volumeMounts[?(@.name==\"$VOL\")].mountPath}" | tr ' ' '\n' | grep -qx /data
+    wait: 150
+    solution: |
+      kubectl delete -f ~/exam-pending.yaml
+      sed -i 's/storageClassName: fast-ssd/storageClassName: local-path/' ~/exam-pending.yaml
+      kubectl apply -f ~/exam-pending.yaml
+    hint: >-
+      `kubectl describe` works on Pods **and** on claims: read the Events of both, then compare with
+      `kubectl get storageclass`. The StorageClass of an existing claim cannot be changed.
+    explain: >-
+      `kubectl describe pod exam-cache -n exam-pending` shows that the Pod waits for its claim, and
+      `kubectl describe pvc exam-cache-data -n exam-pending` shows why: the claim names the StorageClass `fast-ssd`,
+      which does not exist in this cluster (`kubectl get storageclass` lists only `local-path`). So no volume can
+      ever be created. The class of an existing claim cannot be edited: delete the claim (and the Pod), correct
+      or remove the `storageClassName` line in the file, and apply it again.
+
+  - id: after-sts-delete
+    difficulty: 4
+    type: multi
+    prompt: |
+      A StatefulSet `db` has 2 replicas, the claim template `data` and the headless Service `db`. You run:
+
+      ```bash
+      kubectl delete statefulset db
+      ```
+
+      Which of these still exist afterwards? Select **all** that apply.
+    options:
+      - text: The claims `data-db-0` and `data-db-1`
+        correct: true
+      - text: The volumes bound to these claims, with their data
+        correct: true
+      - text: The headless Service `db`
+        correct: true
+      - text: The Pods `db-0` and `db-1`
+    explain: >-
+      Deleting a StatefulSet removes the StatefulSet and its Pods, nothing else. The claims and their volumes stay,
+      so the data is safe, and applying the StatefulSet again brings the Pods back with their old data.
+      The Service is a separate object and is not touched.
+
+  - id: retain-policy
+    difficulty: 4
+    type: choice
+    prompt: A volume has the reclaim policy `Retain`. Its claim is deleted. What happens to the volume?
+    options:
+      - text: It is kept with its data, and its status becomes `Released`
+        correct: true
+      - text: It is deleted together with all its data, as soon as the claim is gone
+      - text: It becomes free at once, and the next claim gets it with the old data inside
+      - text: Nothing, because a claim cannot be deleted while the policy is `Retain`
+    explain: >-
+      `Retain` keeps the volume and the data after the claim is gone, so that an administrator can rescue the data
+      or clean up by hand. The volume shows `Released` and is not given to a new claim automatically, which would
+      hand one application's data to another. Deleting volume and data is the policy `Delete`.
+
+  - id: what-destroys-data
+    difficulty: 4
+    type: multi
+    prompt: >-
+      A database stores its files through the claim `data-db-0`. The reclaim policy of the volume is `Delete`.
+      Which actions destroy the data? Select **all** that apply.
+    options:
+      - text: Deleting the claim `data-db-0`, once no Pod uses it any more
+        correct: true
+      - text: Deleting the namespace that contains the claim
+        correct: true
+      - text: Deleting the Pod `db-0`
+      - text: Deleting the StatefulSet `db`
+      - text: Scaling the StatefulSet `db` down to 0 replicas
+    explain: >-
+      Data lives as long as its claim. Deleting Pods or the StatefulSet, or scaling down, never removes a claim.
+      Deleting the claim does, and with the policy `Delete` the volume and its files go with it. Deleting a
+      namespace deletes every object in it, claims included, so it destroys the data too.
+
+  - id: task-statefulset
+    difficulty: 4
+    type: task
+    prompt: |
+      In the namespace `exam-sts` (it exists and is empty), build a small stateful app:
+
+      - a **headless** Service named `exam-kv` for Pods with the label `app: exam-kv`, port `6379`
+      - a StatefulSet named `exam-kv` that uses this Service: **2 replicas** of the image `redis:7-alpine`,
+        with the label `app: exam-kv` on its Pods
+      - each Pod gets a claim of its own, asking for `50Mi`, from a claim template named `data`,
+        mounted at `/data`
+
+      Both Pods must be Running and Ready.
+    setup: |
+      kubectl delete ns exam-sts --ignore-not-found >/dev/null 2>&1
+      kubectl create ns exam-sts >/dev/null
+    check: |
+      [ "$(kubectl get service exam-kv -n exam-sts -o jsonpath='{.spec.clusterIP}' 2>/dev/null)" = None ]
+      [ "$(kubectl get statefulset exam-kv -n exam-sts -o jsonpath='{.spec.serviceName}')" = exam-kv ]
+      [ "$(kubectl get statefulset exam-kv -n exam-sts -o jsonpath='{.status.readyReplicas}')" = 2 ]
+      kubectl get statefulset exam-kv -n exam-sts -o jsonpath='{.spec.template.spec.containers[*].image}' | grep -q 'redis:7-alpine'
+      [ "$(kubectl get pvc data-exam-kv-0 -n exam-sts -o jsonpath='{.status.phase}')" = Bound ]
+      [ "$(kubectl get pvc data-exam-kv-1 -n exam-sts -o jsonpath='{.status.phase}')" = Bound ]
+      [ "$(kubectl get pvc data-exam-kv-1 -n exam-sts -o jsonpath='{.spec.resources.requests.storage}')" = 50Mi ]
+      kubectl get pod exam-kv-1 -n exam-sts -o jsonpath='{.spec.containers[*].volumeMounts[?(@.name=="data")].mountPath}' | tr ' ' '\n' | grep -qx /data
+      [ "$(kubectl get endpointslices -n exam-sts -l kubernetes.io/service-name=exam-kv -o jsonpath='{.items[*].endpoints[*].addresses[*]}' | wc -w)" -eq 2 ]
+    wait: 180
+    solution: |
+      cat <<'EOF' | kubectl apply -f -
+      apiVersion: v1
+      kind: Service
+      metadata:
+        name: exam-kv
+        namespace: exam-sts
+      spec:
+        clusterIP: None
+        selector:
+          app: exam-kv
+        ports:
+          - port: 6379
+      ---
+      apiVersion: apps/v1
+      kind: StatefulSet
+      metadata:
+        name: exam-kv
+        namespace: exam-sts
+      spec:
+        serviceName: exam-kv
+        replicas: 2
+        selector:
+          matchLabels:
+            app: exam-kv
+        template:
+          metadata:
+            labels:
+              app: exam-kv
+          spec:
+            containers:
+              - name: redis
+                image: redis:7-alpine
+                volumeMounts:
+                  - name: data
+                    mountPath: /data
+        volumeClaimTemplates:
+          - metadata:
+              name: data
+            spec:
+              accessModes: ["ReadWriteOnce"]
+              resources:
+                requests:
+                  storage: 50Mi
+      EOF
+    hint: >-
+      Start from the `kv.yaml` of lesson 6 and change the names, the namespace and the size. Headless means
+      `clusterIP: None`. The StatefulSet points at the Service with `serviceName`, and the name of the claim
+      template is the name you use under `volumeMounts`.
+    explain: >-
+      A StatefulSet needs three parts that fit together: a headless Service (`clusterIP: None`) whose selector
+      matches the Pod labels, `serviceName` pointing at that Service, and `volumeClaimTemplates`, from which the
+      claims `data-exam-kv-0` and `data-exam-kv-1` are made. The Pods start in order, each after its own volume
+      exists, so give it a little time.
+
+  # ---------------------------------------------------------------- expert
+  - id: node-down-pending
+    difficulty: 5
+    type: choice
+    prompt: >-
+      In this lab, a Deployment with one replica uses the claim `notes`. The volume of that claim was created on the
+      node `k3d-lab-agent-1`. That node breaks down, and the Deployment creates a replacement Pod.
+      What happens to the new Pod?
+    options:
+      - text: It stays `Pending`, because the volume exists only on the broken node
+        correct: true
+      - text: It starts on another node, and Kubernetes copies the data over
+      - text: It starts on another node with a new, empty volume
+      - text: It starts on another node and reads the old volume from there, over the network
+    explain: >-
+      A `local-path` volume is a folder on one node, and the volume records that node. A Pod that uses the claim can
+      only be placed there, so while the node is down the Pod waits as `Pending`. Kubernetes never copies volume data
+      between nodes, and it does not silently replace a bound volume with an empty one. Network storage avoids this:
+      the disk can be attached to another node.
+
+  - id: delete-leftover-claim
+    difficulty: 5
+    type: fill
+    prompt: >-
+      A StatefulSet named `kv` has the claim template `data`. It was scaled down from 3 replicas to 2.
+      Type the command that deletes the claim which the removed Pod left behind.
+    accept:
+      - '(kubectl|k) delete (pvc|persistentvolumeclaims?)[ /]data-kv-2'
+    answer: kubectl delete pvc data-kv-2
+    explain: >-
+      Scaling down removes the Pod with the highest number, here `kv-2`, and keeps its claim. Claims are named
+      `<template>-<pod>`, so the leftover claim is `data-kv-2`. Deleting it is what really frees the storage,
+      and destroys the data.
+
+  - id: sts-ordered-stuck
+    difficulty: 5
+    type: choice
+    prompt: |
+      You apply a StatefulSet `db` with `replicas: 3`. Five minutes later, `kubectl get pods` shows only this:
+
+      ```text
+      NAME   READY   STATUS             RESTARTS      AGE
+      db-0   0/1     CrashLoopBackOff   5 (40s ago)   5m
+      ```
+
+      Why are there no Pods `db-1` and `db-2`?
+    options:
+      - text: "Pods are created in order: `db-1` must wait until `db-0` is Running and Ready"
+        correct: true
+      - text: The claims of `db-1` and `db-2` are still `Pending`, which hides their Pods from the list
+      - text: A StatefulSet runs one Pod at a time and only starts the next one when the first has finished
+      - text: The nodes have room for only one Pod of this StatefulSet
+    explain: >-
+      A StatefulSet starts `db-0` first and waits until it is Running and Ready before it creates `db-1`.
+      Here `db-0` keeps crashing, so the others are never created: they do not exist at all, and neither do their
+      claims. Fix `db-0` first (`kubectl logs db-0`, `kubectl describe pod db-0`), and the rest follows by itself.
+
+  - id: task-journal
+    difficulty: 5
+    type: task
+    prompt: |
+      In the namespace `exam-journal`, the Deployment `exam-journal` runs a small program that adds a line to a
+      file named `journal.log` every 2 seconds. The team gave it the claim `exam-journal-data`, so that the journal
+      survives restarts. It does not: after every replacement of the Pod, the journal starts empty again.
+
+      Find the mistake and fix the Deployment, so that `journal.log` is stored in the volume of the claim.
+      Then **prove it**: replace the Pod at least once more, so that the journal contains lines written by
+      two different Pods.
+
+      Keep the names `exam-journal` and `exam-journal-data`. The manifest that was applied is in `~/exam-journal.yaml`.
+    setup: |
+      kubectl delete ns exam-journal --ignore-not-found >/dev/null 2>&1
+      kubectl create ns exam-journal >/dev/null
+      cat > ~/exam-journal.yaml <<'EOF'
+      apiVersion: v1
+      kind: PersistentVolumeClaim
+      metadata:
+        name: exam-journal-data
+        namespace: exam-journal
+      spec:
+        accessModes:
+          - ReadWriteOnce
+        resources:
+          requests:
+            storage: 50Mi
+      ---
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: exam-journal
+        namespace: exam-journal
+      spec:
+        replicas: 1
+        selector:
+          matchLabels:
+            app: exam-journal
+        template:
+          metadata:
+            labels:
+              app: exam-journal
+          spec:
+            containers:
+              - name: journal
+                image: busybox:1.36
+                command:
+                  - sh
+                  - -c
+                  - trap exit TERM; mkdir -p /var/journal; while true; do echo "$(date +%T) entry by $(hostname)" >> /var/journal/journal.log; sleep 2; done
+                volumeMounts:
+                  - name: journal
+                    mountPath: /data
+            volumes:
+              - name: journal
+                persistentVolumeClaim:
+                  claimName: exam-journal-data
+      EOF
+      kubectl apply -f ~/exam-journal.yaml >/dev/null
+    check: |
+      [ "$(kubectl get deployment exam-journal -n exam-journal -o jsonpath='{.status.readyReplicas}' 2>/dev/null)" = 1 ]
+      VOL=$(kubectl get deployment exam-journal -n exam-journal -o jsonpath='{.spec.template.spec.volumes[?(@.persistentVolumeClaim.claimName=="exam-journal-data")].name}')
+      [ -n "$VOL" ]
+      MP=$(kubectl get deployment exam-journal -n exam-journal -o jsonpath="{.spec.template.spec.containers[0].volumeMounts[?(@.name==\"$VOL\")].mountPath}")
+      [ -n "$MP" ]
+      [ "$(kubectl exec -n exam-journal deploy/exam-journal -- cat "$MP/journal.log" | awk '{print $NF}' | sort -u | wc -l)" -ge 2 ]
+    wait: 120
+    solution: |
+      sed -i 's#mountPath: /data#mountPath: /var/journal#' ~/exam-journal.yaml
+      kubectl apply -f ~/exam-journal.yaml
+      kubectl rollout status deployment/exam-journal -n exam-journal --timeout=120s
+      sleep 5
+      kubectl rollout restart deployment/exam-journal -n exam-journal
+      kubectl rollout status deployment/exam-journal -n exam-journal --timeout=120s
+    hint: >-
+      Compare two paths in the manifest: the folder the program writes to, and the `mountPath` of the volume.
+      After the fix, delete the Pod (or use `kubectl rollout restart`) and read the journal from the new Pod.
+    explain: >-
+      The program writes to `/var/journal/journal.log`, but the volume was mounted at `/data`. So the journal went
+      into the container's own filesystem and died with every Pod, without any error message. Mount the volume
+      where the program writes (`mountPath: /var/journal`), or make the program write into `/data`. Then prove
+      it by content: after one more Pod replacement, the file holds lines from the old Pod and from the new one.

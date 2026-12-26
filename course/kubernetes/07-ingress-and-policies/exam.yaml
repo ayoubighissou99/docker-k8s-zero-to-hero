@@ -1,0 +1,941 @@
+intro: >-
+  Six of the questions are hands-on: you solve them in the terminal and the lab checks the result.
+  Each hands-on task works in its own namespace, which the lab prepares for you.
+
+questions:
+  # ---------------------------------------------------------------- warm-up
+  - id: controller-role
+    difficulty: 1
+    type: choice
+    prompt: What does an **Ingress controller** do?
+    options:
+      - text: It is a proxy in the cluster that reads the Ingress objects and routes HTTP requests to Services
+        correct: true
+      - text: It is the object in which you write the routing rules for one host name
+      - text: It opens a port between 30000 and 32767 on every node for each Service
+      - text: It gives every Pod a certificate so that Pods encrypt their traffic
+    explain: >-
+      The controller is the program that does the work: it runs as Pods, watches every Ingress, and passes each
+      request to the right Service. The object that holds the rules is the **Ingress** itself, which moves no
+      traffic on its own. Opening a high port on every node is what a NodePort Service does.
+
+  - id: routes-by
+    difficulty: 1
+    type: choice
+    prompt: An Ingress rule decides which Service gets a request. What does it look at?
+    options:
+      - text: The host name and the path of the request
+        correct: true
+      - text: The IP address of the visitor
+      - text: The labels of the Pod that sent the request
+      - text: The port number the visitor connected to
+    explain: >-
+      Each rule has a `host` and a list of `paths`. The controller compares them with the request's `Host` header
+      and its path. Everything arrives on the same ports (80 and 443), so the port cannot tell sites apart, and
+      labels belong to NetworkPolicies, not to Ingress rules.
+
+  - id: list-ingress
+    difficulty: 1
+    type: fill
+    prompt: Type the command that lists the Ingress objects in the namespace `shop`.
+    accept:
+      - '(kubectl|k) get (ingress(es)?|ing) (-n[ =]?|--namespace[ =])shop'
+      - '(kubectl|k) (-n[ =]?|--namespace[ =])shop get (ingress(es)?|ing)'
+    answer: kubectl get ingress -n shop
+    explain: "`kubectl get ingress` (short name `ing`) shows one line per Ingress: its class, its hosts and the address of the controller. `-n shop` selects the namespace."
+
+  - id: default-open
+    difficulty: 1
+    type: choice
+    prompt: A cluster has **no** NetworkPolicy at all. Which Pods can open a connection to a Pod in the namespace `shop`?
+    options:
+      - text: Any Pod, in any namespace
+        correct: true
+      - text: Only Pods in the namespace `shop`
+      - text: Only Pods that carry the same labels
+      - text: No Pod, until a policy allows it
+    explain: >-
+      Without policies the cluster network is completely open: every Pod can reach every other Pod, across
+      namespaces too. Namespaces separate names, not network traffic. Restrictions only start when a NetworkPolicy
+      selects a Pod.
+
+  - id: tls-secret
+    difficulty: 1
+    type: choice
+    prompt: Where does an Ingress controller find the certificate and the private key for an HTTPS host?
+    options:
+      - text: In a Secret of type `kubernetes.io/tls` that the Ingress names
+        correct: true
+      - text: In a ConfigMap that is mounted into the Pods of the app
+      - text: In the files `tls.crt` and `tls.key` inside the app's image
+      - text: In the `Host` header that every visitor sends with the request
+    explain: >-
+      `kubectl create secret tls` stores the pair as `tls.crt` and `tls.key` in a Secret of type
+      `kubernetes.io/tls`. The Ingress names that Secret under `tls`, and the controller loads it. The app's Pods
+      and image are not involved: the controller handles the encryption for them.
+
+  # ---------------------------------------------------------------- core
+  - id: why-ingress
+    difficulty: 2
+    type: choice
+    prompt: A company runs twelve web apps in one cluster. Why is one Ingress controller usually better than a NodePort Service for each app?
+    options:
+      - text: One entry point on the normal web ports routes by host name and handles HTTPS for all apps
+        correct: true
+      - text: A NodePort Service can only be reached from inside the cluster, so visitors cannot use it
+      - text: An Ingress also carries database and other non-HTTP traffic, which a NodePort cannot
+      - text: An Ingress gives every app its own public IP address, which a NodePort cannot
+    explain: >-
+      With NodePorts every app has its own odd port and its own HTTPS setup. An Ingress controller is one front
+      door on ports 80 and 443 that routes by host name and path and holds the certificates in one place: all
+      apps share one address. NodePorts *are* reachable from outside, and it is Ingress that is limited to HTTP
+      and HTTPS.
+
+  - id: no-controller
+    difficulty: 2
+    type: choice
+    prompt: You apply a correct Ingress manifest in a cluster in which **no** Ingress controller is installed. What happens?
+    options:
+      - text: The object is stored, but no traffic is routed, because nothing reads the rules
+        correct: true
+      - text: "`kubectl apply` fails, because the kind `Ingress` is unknown without a controller"
+      - text: The API server routes the requests itself, only more slowly
+      - text: Kubernetes installs a default controller the first time an Ingress is created
+    explain: >-
+      `Ingress` is a built-in kind, so the API server accepts and stores it. But an Ingress is only a rule.
+      Kubernetes does not include a controller, and without one nothing acts on the rule.
+
+  - id: meaning-404
+    difficulty: 2
+    type: choice
+    prompt: |
+      You test a new Ingress in the lab:
+
+      ```bash
+      curl -H 'Host: shop.example' http://localhost:8880/
+      ```
+
+      The answer is `404 page not found`, sent by Traefik. What does that tell you?
+    options:
+      - text: The controller runs, but no rule matches this host and path
+        correct: true
+      - text: The Ingress controller is not running, so nothing listens on the port
+      - text: The certificate for `shop.example` is missing or has expired
+      - text: The NetworkPolicies of the namespace block the request
+    explain: >-
+      Somebody answered, so the controller is up. Its plain `404 page not found` means that no Ingress rule
+      matched: check the host name, the path, the class and the namespace of your Ingress. A missing certificate
+      does not matter for plain HTTP, and a blocked connection ends in a timeout, not in a 404.
+
+  - id: netpol-facts
+    difficulty: 2
+    type: multi
+    prompt: Which statements about NetworkPolicies are true? Select **all** that apply.
+    options:
+      - text: A Pod that no policy selects accepts connections from everywhere
+        correct: true
+      - text: If several policies select a Pod, everything that at least one of them allows is allowed
+        correct: true
+      - text: A policy can contain a "deny" rule that overrides what another policy allows
+      - text: The `spec.podSelector` of a policy in namespace `shop` can select Pods in other namespaces
+    explain: >-
+      Policies are allow-lists that add up. Unselected Pods stay open, and the permissions of all policies that
+      select a Pod are combined. There are no deny rules, so policies cannot contradict each other. A policy
+      only protects Pods of its **own** namespace (a `namespaceSelector` appears only inside `from` and `to`).
+
+  - id: curl-host
+    difficulty: 2
+    type: choice
+    prompt: The lab's Ingress controller listens on `localhost:8880`. No DNS server knows the name `shop.example`. Which command asks the controller for the site `shop.example`?
+    options:
+      - text: "`curl -H 'Host: shop.example' http://localhost:8880/`"
+        correct: true
+      - text: "`curl http://shop.example/`"
+      - text: "`curl http://localhost:8880/shop.example`"
+      - text: "`curl -H 'Host: localhost' http://shop.example:8880/`"
+    explain: >-
+      The connection goes to `localhost:8880`, and the `Host` header tells the controller which site is wanted.
+      `http://shop.example/` cannot work, because the name does not resolve. Putting the name after the slash
+      makes it a **path**, and the controller routes by host first.
+
+  - id: task-ingress-host
+    difficulty: 2
+    type: task
+    prompt: |
+      The namespace `exam-host` contains a running app with a Service named `exam-site` (port 80).
+
+      Create an Ingress named `exam-site` in the namespace `exam-host`, handled by the `traefik` class, so that requests for the host `exam-site.example` (any path) reach that Service.
+
+      Test: `curl -H 'Host: exam-site.example' http://localhost:8880/`
+    setup: |
+      kubectl create namespace exam-host >/dev/null 2>&1 || true
+      kubectl delete ingress --all -n exam-host >/dev/null 2>&1 || true
+      kubectl apply -f - >/dev/null <<'EOF'
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata: {name: exam-site, namespace: exam-host}
+      spec:
+        replicas: 1
+        selector: {matchLabels: {app: exam-site}}
+        template:
+          metadata: {labels: {app: exam-site}}
+          spec:
+            containers:
+              - {name: whoami, image: traefik/whoami, ports: [{containerPort: 80}]}
+      ---
+      apiVersion: v1
+      kind: Service
+      metadata: {name: exam-site, namespace: exam-host}
+      spec: {selector: {app: exam-site}, ports: [{port: 80, targetPort: 80}]}
+      EOF
+      kubectl rollout status deployment/exam-site -n exam-host --timeout=90s >/dev/null 2>&1 || true
+    check: |
+      kubectl get ingress exam-site -n exam-host >/dev/null
+      curl -fsS -m 5 -H 'Host: exam-site.example' http://localhost:8880/ | grep -q '^Hostname: exam-site-'
+    wait: 60
+    solution: |
+      kubectl apply -f - <<'EOF'
+      apiVersion: networking.k8s.io/v1
+      kind: Ingress
+      metadata:
+        name: exam-site
+        namespace: exam-host
+      spec:
+        ingressClassName: traefik
+        rules:
+          - host: exam-site.example
+            http:
+              paths:
+                - path: /
+                  pathType: Prefix
+                  backend:
+                    service:
+                      name: exam-site
+                      port:
+                        number: 80
+      EOF
+    hint: "An Ingress needs a class, a rule with a `host`, and a path that points to the Service name and port. The Ingress must be in the same namespace as the Service."
+    explain: >-
+      One rule is enough: host `exam-site.example`, path `/` with `pathType: Prefix` (every path), backend Service
+      `exam-site` on port 80. The one-line form does the same:
+      `kubectl create ingress exam-site -n exam-host --class=traefik --rule="exam-site.example/*=exam-site:80"`.
+
+  # ---------------------------------------------------------------- applied
+  - id: path-predict
+    difficulty: 3
+    type: choice
+    prompt: |
+      An Ingress has this rule:
+
+      ```yaml
+      - host: shop.example
+        http:
+          paths:
+            - path: /
+              pathType: Prefix
+              backend:
+                service: {name: web, port: {number: 80}}
+            - path: /api
+              pathType: Prefix
+              backend:
+                service: {name: api, port: {number: 80}}
+      ```
+
+      A visitor requests `http://shop.example/api/orders`. Which Service receives the request, and which path does the app see?
+    options:
+      - text: "`api`, and the app sees `/api/orders`"
+        correct: true
+      - text: "`api`, and the app sees `/orders`"
+      - text: "`web`, because the path `/` is listed first"
+      - text: "`web`, because `/api/orders` is not exactly `/api`"
+    explain: >-
+      Both paths match, and the **longest** matching path wins, whatever the order in the file: `/api`. `Prefix`
+      also covers everything below `/api`; only `Exact` would insist on `/api` alone. The controller does not
+      rewrite the path, so the app receives `/api/orders` in full.
+
+  - id: create-tls-secret
+    difficulty: 3
+    type: fill
+    prompt: |
+      Your current folder contains a certificate `shop.crt` and its private key `shop.key`.
+
+      Type the command that stores them in a TLS Secret named `shop-tls` in the current namespace.
+    accept:
+      - '(kubectl|k) create secret tls shop-tls --cert[ =](\./)?shop\.crt --key[ =](\./)?shop\.key'
+      - '(kubectl|k) create secret tls shop-tls --key[ =](\./)?shop\.key --cert[ =](\./)?shop\.crt'
+    answer: kubectl create secret tls shop-tls --cert=shop.crt --key=shop.key
+    explain: >-
+      `kubectl create secret tls` builds a Secret of type `kubernetes.io/tls` with the two entries `tls.crt` and
+      `tls.key`. An Ingress in the same namespace can then name it under `tls` as `secretName: shop-tls`.
+
+  - id: default-deny-effect
+    difficulty: 3
+    type: choice
+    prompt: |
+      A namespace has exactly one NetworkPolicy:
+
+      ```yaml
+      spec:
+        podSelector: {}
+        policyTypes:
+          - Ingress
+      ```
+
+      What is true for the Pods of that namespace?
+    options:
+      - text: Nothing can connect to them, but they can still open connections themselves
+        correct: true
+      - text: They can neither receive connections nor open any, not even for DNS
+      - text: They accept connections only from Pods of their own namespace
+      - text: Nothing changes until a policy with `ingress` rules is added
+    explain: >-
+      The empty `podSelector` selects every Pod of the namespace. The policy type is `Ingress` and no rule
+      follows, so nothing may come in, not even from the same namespace. Outgoing traffic is a separate direction:
+      it stays open until a policy of type `Egress` selects the Pods.
+
+  - id: task-ingress-paths
+    difficulty: 3
+    type: task
+    prompt: |
+      The namespace `exam-paths` contains two running apps, each with a Service on port 80: `exam-front` and `exam-back`.
+
+      Create **one** Ingress named `exam-routes` in that namespace (class `traefik`) for the host `exam-paths.example`:
+
+      - requests whose path starts with `/api` go to `exam-back`
+      - all other requests go to `exam-front`
+
+      Test: `curl -H 'Host: exam-paths.example' http://localhost:8880/api/items`
+    setup: |
+      kubectl create namespace exam-paths >/dev/null 2>&1 || true
+      kubectl delete ingress --all -n exam-paths >/dev/null 2>&1 || true
+      kubectl apply -f - >/dev/null <<'EOF'
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata: {name: exam-front, namespace: exam-paths}
+      spec:
+        replicas: 1
+        selector: {matchLabels: {app: exam-front}}
+        template:
+          metadata: {labels: {app: exam-front}}
+          spec:
+            containers:
+              - {name: whoami, image: traefik/whoami, ports: [{containerPort: 80}]}
+      ---
+      apiVersion: v1
+      kind: Service
+      metadata: {name: exam-front, namespace: exam-paths}
+      spec: {selector: {app: exam-front}, ports: [{port: 80, targetPort: 80}]}
+      ---
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata: {name: exam-back, namespace: exam-paths}
+      spec:
+        replicas: 1
+        selector: {matchLabels: {app: exam-back}}
+        template:
+          metadata: {labels: {app: exam-back}}
+          spec:
+            containers:
+              - {name: whoami, image: traefik/whoami, ports: [{containerPort: 80}]}
+      ---
+      apiVersion: v1
+      kind: Service
+      metadata: {name: exam-back, namespace: exam-paths}
+      spec: {selector: {app: exam-back}, ports: [{port: 80, targetPort: 80}]}
+      EOF
+      kubectl rollout status deployment/exam-front -n exam-paths --timeout=90s >/dev/null 2>&1 || true
+      kubectl rollout status deployment/exam-back -n exam-paths --timeout=90s >/dev/null 2>&1 || true
+    check: |
+      kubectl get ingress exam-routes -n exam-paths >/dev/null
+      curl -fsS -m 5 -H 'Host: exam-paths.example' http://localhost:8880/ | grep -q '^Hostname: exam-front-'
+      curl -fsS -m 5 -H 'Host: exam-paths.example' http://localhost:8880/pricing | grep -q '^Hostname: exam-front-'
+      curl -fsS -m 5 -H 'Host: exam-paths.example' http://localhost:8880/api/items | grep -q '^Hostname: exam-back-'
+    wait: 60
+    solution: |
+      kubectl apply -f - <<'EOF'
+      apiVersion: networking.k8s.io/v1
+      kind: Ingress
+      metadata:
+        name: exam-routes
+        namespace: exam-paths
+      spec:
+        ingressClassName: traefik
+        rules:
+          - host: exam-paths.example
+            http:
+              paths:
+                - path: /
+                  pathType: Prefix
+                  backend:
+                    service:
+                      name: exam-front
+                      port:
+                        number: 80
+                - path: /api
+                  pathType: Prefix
+                  backend:
+                    service:
+                      name: exam-back
+                      port:
+                        number: 80
+      EOF
+    hint: "One rule for the host, with two entries under `paths`. Which `pathType` also covers everything below a path?"
+    explain: >-
+      Two `Prefix` paths under one host: `/api` for `exam-back` and `/` as the catch-all for `exam-front`.
+      A request such as `/api/items` matches both, and the longer path `/api` wins.
+
+  - id: task-policy-allow
+    difficulty: 3
+    type: task
+    prompt: |
+      The namespace `exam-vault` contains:
+
+      - the app `exam-store`: Pods labelled `app=exam-store`, behind a Service `exam-store` (port 80)
+      - two test Pods: `exam-cashier` (label `role=cashier`) and `exam-visitor` (label `role=visitor`)
+
+      At the moment every Pod can call the store. Create a NetworkPolicy in `exam-vault` so that the `exam-store` Pods accept connections **only** from Pods labelled `role=cashier`, on TCP port 80.
+
+      You can test from the two Pods, for example:
+      `kubectl exec -n exam-vault exam-visitor -- wget -qO- -T 3 http://exam-store`
+    setup: |
+      kubectl create namespace exam-vault >/dev/null 2>&1 || true
+      kubectl delete networkpolicy --all -n exam-vault >/dev/null 2>&1 || true
+      kubectl apply -f - >/dev/null <<'EOF'
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata: {name: exam-store, namespace: exam-vault}
+      spec:
+        replicas: 1
+        selector: {matchLabels: {app: exam-store}}
+        template:
+          metadata: {labels: {app: exam-store}}
+          spec:
+            containers:
+              - {name: whoami, image: traefik/whoami, ports: [{containerPort: 80}]}
+      ---
+      apiVersion: v1
+      kind: Service
+      metadata: {name: exam-store, namespace: exam-vault}
+      spec: {selector: {app: exam-store}, ports: [{port: 80, targetPort: 80}]}
+      ---
+      apiVersion: v1
+      kind: Pod
+      metadata: {name: exam-cashier, namespace: exam-vault, labels: {role: cashier}}
+      spec:
+        terminationGracePeriodSeconds: 1
+        containers:
+          - {name: shell, image: "busybox:1.36", command: [sh, -c, "while true; do sleep 3600; done"]}
+      ---
+      apiVersion: v1
+      kind: Pod
+      metadata: {name: exam-visitor, namespace: exam-vault, labels: {role: visitor}}
+      spec:
+        terminationGracePeriodSeconds: 1
+        containers:
+          - {name: shell, image: "busybox:1.36", command: [sh, -c, "while true; do sleep 3600; done"]}
+      EOF
+      kubectl rollout status deployment/exam-store -n exam-vault --timeout=90s >/dev/null 2>&1 || true
+      kubectl wait pod/exam-cashier pod/exam-visitor -n exam-vault --for=condition=Ready --timeout=90s >/dev/null 2>&1 || true
+    check: |
+      [ "$(kubectl get pod exam-visitor -n exam-vault -o jsonpath='{.status.phase}')" = Running ]
+      timeout 15 kubectl exec -n exam-vault exam-cashier -- wget -qO- -T 3 http://exam-store | grep -q '^Hostname: exam-store-'
+      ! timeout 15 kubectl exec -n exam-vault exam-visitor -- wget -qO- -T 3 http://exam-store
+    wait: 60
+    solution: |
+      kubectl apply -f - <<'EOF'
+      apiVersion: networking.k8s.io/v1
+      kind: NetworkPolicy
+      metadata:
+        name: exam-store-allow-cashier
+        namespace: exam-vault
+      spec:
+        podSelector:
+          matchLabels:
+            app: exam-store
+        policyTypes:
+          - Ingress
+        ingress:
+          - from:
+              - podSelector:
+                  matchLabels:
+                    role: cashier
+            ports:
+              - protocol: TCP
+                port: 80
+      EOF
+    hint: "The policy must select the Pods it protects (`app=exam-store`) and list who may come in. As soon as a policy selects a Pod, everything not listed is refused."
+    explain: >-
+      A single policy is enough. Its `podSelector` selects the `exam-store` Pods, which closes them for everybody,
+      and its one `ingress` rule reopens port 80 for Pods labelled `role=cashier`. The visitor is on no
+      allow-list, so its packets are dropped and `wget` times out.
+
+  # ---------------------------------------------------------------- advanced
+  - id: gateway-api-facts
+    difficulty: 4
+    type: multi
+    prompt: Which statements about the **Gateway API** are true? Select **all** that apply.
+    options:
+      - text: Routing rules live in `HTTPRoute` objects, which app teams attach to a `Gateway`
+        correct: true
+      - text: Features such as splitting traffic by weight are part of the standard instead of controller-specific annotations
+        correct: true
+      - text: It needs no controller, because the API server routes the traffic itself
+      - text: Existing Ingress objects stop working as soon as the Gateway API kinds are installed
+    explain: >-
+      The Gateway API splits the job by role: a `GatewayClass` names the controller, a `Gateway` describes the
+      door, and `HTTPRoute` objects carry each app's rules. It standardises what Ingress left to annotations.
+      It is still only configuration that a controller must act on, and it lives side by side with Ingress,
+      which stays supported but gets no new features.
+
+  - id: task-fix-ingress
+    difficulty: 4
+    type: task
+    prompt: |
+      In the namespace `exam-broken`, the Ingress `exam-shop` should serve the host `exam-broken.example` from two healthy apps:
+
+      - paths under `/api` from the Service `exam-orders`
+      - everything else from the Service `exam-pages`
+
+      But this request is **not** answered by an `exam-orders` Pod:
+
+      ```bash
+      curl -H 'Host: exam-broken.example' http://localhost:8880/api/orders
+      ```
+
+      Find out why, and repair it. The Services and Deployments are correct: do not change them.
+    setup: |
+      kubectl create namespace exam-broken >/dev/null 2>&1 || true
+      kubectl delete ingress --all -n exam-broken >/dev/null 2>&1 || true
+      kubectl apply -f - >/dev/null <<'EOF'
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata: {name: exam-pages, namespace: exam-broken}
+      spec:
+        replicas: 1
+        selector: {matchLabels: {app: exam-pages}}
+        template:
+          metadata: {labels: {app: exam-pages}}
+          spec:
+            containers:
+              - {name: whoami, image: traefik/whoami, ports: [{containerPort: 80}]}
+      ---
+      apiVersion: v1
+      kind: Service
+      metadata: {name: exam-pages, namespace: exam-broken}
+      spec: {selector: {app: exam-pages}, ports: [{port: 80, targetPort: 80}]}
+      ---
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata: {name: exam-orders, namespace: exam-broken}
+      spec:
+        replicas: 1
+        selector: {matchLabels: {app: exam-orders}}
+        template:
+          metadata: {labels: {app: exam-orders}}
+          spec:
+            containers:
+              - {name: whoami, image: traefik/whoami, ports: [{containerPort: 80}]}
+      ---
+      apiVersion: v1
+      kind: Service
+      metadata: {name: exam-orders, namespace: exam-broken}
+      spec: {selector: {app: exam-orders}, ports: [{port: 80, targetPort: 80}]}
+      ---
+      apiVersion: networking.k8s.io/v1
+      kind: Ingress
+      metadata: {name: exam-shop, namespace: exam-broken}
+      spec:
+        ingressClassName: traefik
+        rules:
+          - host: exam-broken.example
+            http:
+              paths:
+                - path: /
+                  pathType: Prefix
+                  backend: {service: {name: exam-pages, port: {number: 80}}}
+                - path: /api
+                  pathType: Prefix
+                  backend: {service: {name: exam-orders, port: {number: 8080}}}
+      EOF
+      kubectl rollout status deployment/exam-pages -n exam-broken --timeout=90s >/dev/null 2>&1 || true
+      kubectl rollout status deployment/exam-orders -n exam-broken --timeout=90s >/dev/null 2>&1 || true
+    check: |
+      [ "$(kubectl get service exam-orders -n exam-broken -o jsonpath='{.spec.ports[0].port}')" = 80 ]
+      curl -fsS -m 5 -H 'Host: exam-broken.example' http://localhost:8880/api/orders | grep -q '^Hostname: exam-orders-'
+      curl -fsS -m 5 -H 'Host: exam-broken.example' http://localhost:8880/ | grep -q '^Hostname: exam-pages-'
+    wait: 60
+    solution: |
+      kubectl apply -f - <<'EOF'
+      apiVersion: networking.k8s.io/v1
+      kind: Ingress
+      metadata:
+        name: exam-shop
+        namespace: exam-broken
+      spec:
+        ingressClassName: traefik
+        rules:
+          - host: exam-broken.example
+            http:
+              paths:
+                - path: /
+                  pathType: Prefix
+                  backend:
+                    service:
+                      name: exam-pages
+                      port:
+                        number: 80
+                - path: /api
+                  pathType: Prefix
+                  backend:
+                    service:
+                      name: exam-orders
+                      port:
+                        number: 80
+      EOF
+    hint: "Compare what the Ingress says about `exam-orders` (`kubectl describe ingress exam-shop -n exam-broken`) with the Service itself (`kubectl get service -n exam-broken`)."
+    explain: >-
+      The `/api` path pointed to port **8080** of the Service `exam-orders`, but that Service only has port 80.
+      An Ingress backend must name a port that the Service really offers (its `port`, not a container port).
+      The controller cannot build a route to a port that does not exist, so `/api` requests never reach
+      `exam-orders`. Changing the number to 80 repairs it.
+
+  - id: bad-address
+    difficulty: 4
+    type: choice
+    prompt: |
+      You apply an egress policy to the `api` Pods. Then a test from an `api` Pod prints:
+
+      ```text
+      wget: bad address 'db'
+      ```
+
+      Before the policy, the same test worked. What is the most likely cause?
+    options:
+      - text: The policy does not allow DNS queries, so the name `db` cannot be looked up
+        correct: true
+      - text: The ingress policy of the `db` Pods does not allow `role=api`
+      - text: The egress rule names the wrong port for the database
+      - text: The Service `db` was removed when the policy was applied
+    explain: >-
+      `bad address` means the **name lookup** failed. A lookup is an outgoing connection to CoreDNS in
+      `kube-system` on port 53, and an egress policy must allow it explicitly (UDP and TCP). A wrong port or a
+      refusing `db` would let the name resolve and then end in a timeout. Policies never delete Services.
+
+  - id: task-fix-selector
+    difficulty: 4
+    type: task
+    prompt: |
+      The namespace `exam-labels` is locked with a `default-deny` policy. A second policy, `exam-api-allow`, was written so that the Pod `exam-web` (label `role=web`) can call the app `exam-api` on port 80.
+
+      It does not work. This command times out:
+
+      ```bash
+      kubectl exec -n exam-labels exam-web -- wget -qO- -T 3 http://exam-api
+      ```
+
+      Find the mistake and fix it. The Pod `exam-other` must stay blocked, and `default-deny` must stay in place.
+    setup: |
+      kubectl create namespace exam-labels >/dev/null 2>&1 || true
+      kubectl delete networkpolicy --all -n exam-labels >/dev/null 2>&1 || true
+      kubectl apply -f - >/dev/null <<'EOF'
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata: {name: exam-api, namespace: exam-labels}
+      spec:
+        replicas: 1
+        selector: {matchLabels: {app: exam-api}}
+        template:
+          metadata: {labels: {app: exam-api, role: api}}
+          spec:
+            containers:
+              - {name: whoami, image: traefik/whoami, ports: [{containerPort: 80}]}
+      ---
+      apiVersion: v1
+      kind: Service
+      metadata: {name: exam-api, namespace: exam-labels}
+      spec: {selector: {app: exam-api}, ports: [{port: 80, targetPort: 80}]}
+      ---
+      apiVersion: v1
+      kind: Pod
+      metadata: {name: exam-web, namespace: exam-labels, labels: {role: web}}
+      spec:
+        terminationGracePeriodSeconds: 1
+        containers:
+          - {name: shell, image: "busybox:1.36", command: [sh, -c, "while true; do sleep 3600; done"]}
+      ---
+      apiVersion: v1
+      kind: Pod
+      metadata: {name: exam-other, namespace: exam-labels, labels: {role: other}}
+      spec:
+        terminationGracePeriodSeconds: 1
+        containers:
+          - {name: shell, image: "busybox:1.36", command: [sh, -c, "while true; do sleep 3600; done"]}
+      ---
+      apiVersion: networking.k8s.io/v1
+      kind: NetworkPolicy
+      metadata: {name: default-deny, namespace: exam-labels}
+      spec:
+        podSelector: {}
+        policyTypes: [Ingress]
+      ---
+      apiVersion: networking.k8s.io/v1
+      kind: NetworkPolicy
+      metadata: {name: exam-api-allow, namespace: exam-labels}
+      spec:
+        podSelector:
+          matchLabels:
+            role: backend
+        policyTypes: [Ingress]
+        ingress:
+          - from:
+              - podSelector:
+                  matchLabels:
+                    role: web
+            ports:
+              - {protocol: TCP, port: 80}
+      EOF
+      kubectl rollout status deployment/exam-api -n exam-labels --timeout=90s >/dev/null 2>&1 || true
+      kubectl wait pod/exam-web pod/exam-other -n exam-labels --for=condition=Ready --timeout=90s >/dev/null 2>&1 || true
+    check: |
+      kubectl get networkpolicy default-deny -n exam-labels >/dev/null
+      [ "$(kubectl get pod exam-other -n exam-labels -o jsonpath='{.status.phase}')" = Running ]
+      timeout 15 kubectl exec -n exam-labels exam-web -- wget -qO- -T 3 http://exam-api | grep -q '^Hostname: exam-api-'
+      ! timeout 15 kubectl exec -n exam-labels exam-other -- wget -qO- -T 3 http://exam-api
+    wait: 60
+    solution: |
+      kubectl apply -f - <<'EOF'
+      apiVersion: networking.k8s.io/v1
+      kind: NetworkPolicy
+      metadata:
+        name: exam-api-allow
+        namespace: exam-labels
+      spec:
+        podSelector:
+          matchLabels:
+            role: api
+        policyTypes:
+          - Ingress
+        ingress:
+          - from:
+              - podSelector:
+                  matchLabels:
+                    role: web
+            ports:
+              - protocol: TCP
+                port: 80
+      EOF
+    hint: "Which Pods does `exam-api-allow` protect? Compare `kubectl describe networkpolicy exam-api-allow -n exam-labels` with `kubectl get pods -n exam-labels --show-labels`."
+    explain: >-
+      The policy's `podSelector` asked for `role=backend`, but the `exam-api` Pods are labelled `role=api`.
+      A selector that matches no Pod is not an error: the policy simply protects nothing, so `default-deny`
+      still closed the app for everybody. With `role: api` in the selector, the rule applies to the right Pods:
+      `exam-web` gets in, and `exam-other`, which is on no allow-list, stays out.
+
+  # ---------------------------------------------------------------- expert
+  - id: and-or
+    difficulty: 5
+    type: choice
+    prompt: |
+      Two versions of an ingress rule for the `db` Pods in the namespace `shop`. They differ by one dash.
+
+      Version A:
+
+      ```yaml
+      - from:
+          - namespaceSelector:
+              matchLabels:
+                team: payments
+            podSelector:
+              matchLabels:
+                role: api
+      ```
+
+      Version B:
+
+      ```yaml
+      - from:
+          - namespaceSelector:
+              matchLabels:
+                team: payments
+          - podSelector:
+              matchLabels:
+                role: api
+      ```
+
+      Which statement is true?
+    options:
+      - text: A allows only `role=api` Pods in namespaces labelled `team=payments`. B allows every Pod of those namespaces, and also `role=api` Pods of `shop`
+        correct: true
+      - text: A and B allow exactly the same connections, `role=api` Pods in `team=payments` namespaces. The dash is only a matter of YAML style
+      - text: A allows every Pod of the namespaces labelled `team=payments`, and also `role=api` Pods of `shop`. B allows only `role=api` Pods in those namespaces
+      - text: A is rejected, because one item may hold only one selector. B allows `role=api` Pods from every namespace
+    explain: >-
+      Every dash under `from` starts a separate source, and sources are combined with **or**. In A, both
+      selectors sit in one item, so a Pod must satisfy both: the right label **and** the right namespace. In B
+      they are two items: any Pod in a `team=payments` namespace, **or** any `role=api` Pod in the policy's own
+      namespace. B is much wider than it looks.
+
+  - id: pod-port
+    difficulty: 5
+    type: choice
+    prompt: |
+      The `api` containers listen on port **8080**. Their Service maps port 80 to it:
+
+      ```yaml
+      ports:
+        - port: 80
+          targetPort: 8080
+      ```
+
+      A NetworkPolicy selects the `api` Pods and allows ingress from `role=web` Pods on `port: 80`. From a `web` Pod, `wget -T 3 http://api` prints `download timed out`. Why?
+    options:
+      - text: The policy's port is compared with the Pod's port, 8080, so the rule opens nothing useful
+        correct: true
+      - text: A NetworkPolicy cannot protect Pods whose Service changes the port number
+      - text: The policy has to select the Service `api` instead of the Pods, because `web` calls the Service
+      - text: The policy blocks DNS on port 53, so the name `api` cannot be looked up any more
+    explain: >-
+      Policies act on Pods, not on Services. By the time a connection reaches the Pod, the Service has already
+      replaced its own port 80 by the `targetPort` 8080, and that is the number the policy sees. The rule must
+      say `port: 8080`. A DNS problem would show `bad address`, not a timeout.
+
+  - id: timeout-causes
+    difficulty: 5
+    type: multi
+    prompt: |
+      In a namespace with several NetworkPolicies, a `web` Pod calls `http://api`. The name resolves, but the request ends with `download timed out`.
+
+      Which of these can explain it? Select **all** that apply.
+    options:
+      - text: An ingress policy selects the `api` Pods, and its `from` does not match the `web` Pods
+        correct: true
+      - text: An egress policy selects the `web` Pods, and none of its rules allows connections to the `api` Pods
+        correct: true
+      - text: An egress policy selects the `web` Pods and does not allow port 53
+      - text: The Service `api` is of type ClusterIP instead of NodePort
+    explain: >-
+      A connection needs both ends to agree: the caller's egress rules and the receiver's ingress rules. Either
+      one can drop the packets, and a dropped connection shows up as a timeout. A missing DNS rule would stop
+      the lookup itself (`bad address`), but here the name resolved. ClusterIP is all a Pod needs to reach a
+      Service from inside the cluster.
+
+  - id: task-fix-dns
+    difficulty: 5
+    type: task
+    prompt: |
+      In the namespace `exam-dns`, the Pod `exam-client` (label `role=client`) is supposed to call the app `exam-api`, and nothing else. The NetworkPolicy `exam-client-egress` was written for that.
+
+      Since the policy exists, this fails:
+
+      ```bash
+      kubectl exec -n exam-dns exam-client -- wget -qO- -T 3 http://exam-api
+      ```
+
+      Find the cause and fix it, without opening more than necessary: `exam-client` must still be unable to fetch `http://exam-other`.
+    setup: |
+      kubectl create namespace exam-dns >/dev/null 2>&1 || true
+      kubectl delete networkpolicy --all -n exam-dns >/dev/null 2>&1 || true
+      kubectl apply -f - >/dev/null <<'EOF'
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata: {name: exam-api, namespace: exam-dns}
+      spec:
+        replicas: 1
+        selector: {matchLabels: {app: exam-api}}
+        template:
+          metadata: {labels: {app: exam-api, role: api}}
+          spec:
+            containers:
+              - {name: whoami, image: traefik/whoami, ports: [{containerPort: 80}]}
+      ---
+      apiVersion: v1
+      kind: Service
+      metadata: {name: exam-api, namespace: exam-dns}
+      spec: {selector: {app: exam-api}, ports: [{port: 80, targetPort: 80}]}
+      ---
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata: {name: exam-other, namespace: exam-dns}
+      spec:
+        replicas: 1
+        selector: {matchLabels: {app: exam-other}}
+        template:
+          metadata: {labels: {app: exam-other, role: other}}
+          spec:
+            containers:
+              - {name: whoami, image: traefik/whoami, ports: [{containerPort: 80}]}
+      ---
+      apiVersion: v1
+      kind: Service
+      metadata: {name: exam-other, namespace: exam-dns}
+      spec: {selector: {app: exam-other}, ports: [{port: 80, targetPort: 80}]}
+      ---
+      apiVersion: v1
+      kind: Pod
+      metadata: {name: exam-client, namespace: exam-dns, labels: {role: client}}
+      spec:
+        terminationGracePeriodSeconds: 1
+        containers:
+          - {name: shell, image: "busybox:1.36", command: [sh, -c, "while true; do sleep 3600; done"]}
+      ---
+      apiVersion: networking.k8s.io/v1
+      kind: NetworkPolicy
+      metadata: {name: exam-client-egress, namespace: exam-dns}
+      spec:
+        podSelector:
+          matchLabels:
+            role: client
+        policyTypes: [Egress]
+        egress:
+          - to:
+              - podSelector:
+                  matchLabels:
+                    role: api
+            ports:
+              - {protocol: TCP, port: 80}
+      EOF
+      kubectl rollout status deployment/exam-api -n exam-dns --timeout=90s >/dev/null 2>&1 || true
+      kubectl rollout status deployment/exam-other -n exam-dns --timeout=90s >/dev/null 2>&1 || true
+      kubectl wait pod/exam-client -n exam-dns --for=condition=Ready --timeout=90s >/dev/null 2>&1 || true
+    check: |
+      [ "$(kubectl get pod exam-client -n exam-dns -o jsonpath='{.status.phase}')" = Running ]
+      timeout 20 kubectl exec -n exam-dns exam-client -- wget -qO- -T 3 http://exam-api | grep -q '^Hostname: exam-api-'
+      ! timeout 20 kubectl exec -n exam-dns exam-client -- wget -qO- -T 3 http://exam-other
+    wait: 60
+    solution: |
+      kubectl apply -f - <<'EOF'
+      apiVersion: networking.k8s.io/v1
+      kind: NetworkPolicy
+      metadata:
+        name: exam-client-egress
+        namespace: exam-dns
+      spec:
+        podSelector:
+          matchLabels:
+            role: client
+        policyTypes:
+          - Egress
+        egress:
+          - to:
+              - podSelector:
+                  matchLabels:
+                    role: api
+            ports:
+              - protocol: TCP
+                port: 80
+          - to:
+              - namespaceSelector:
+                  matchLabels:
+                    kubernetes.io/metadata.name: kube-system
+            ports:
+              - protocol: UDP
+                port: 53
+              - protocol: TCP
+                port: 53
+      EOF
+    hint: "Read the error message of the failing command: is it a timeout, or is the *name* the problem? Which outgoing connection does a Pod need before it can use a Service name?"
+    explain: >-
+      The error was `bad address 'exam-api'`: the name lookup failed. The egress policy allowed connections to
+      the `role=api` Pods, but not the DNS question that comes first. Adding a rule for port 53 (UDP and TCP)
+      to the `kube-system` namespace repairs it, and everything else stays closed. Deleting the policy would
+      also make the command work, but then the client could reach `exam-other` again.

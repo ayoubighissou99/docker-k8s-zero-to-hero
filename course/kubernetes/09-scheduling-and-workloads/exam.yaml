@@ -1,0 +1,725 @@
+intro: >-
+  Six of the questions are hands-on: you solve them in the terminal and the lab checks the result.
+  Each task works in its own namespace and first puts the three nodes back in their normal state
+  (no extra labels, no taints, nothing cordoned).
+
+questions:
+  # ---------------------------------------------------------------- warm-up
+  - id: scheduler-role
+    difficulty: 1
+    type: choice
+    prompt: What is the job of the Kubernetes **scheduler**?
+    options:
+      - text: Choosing a node for every Pod that does not have one yet
+        correct: true
+      - text: Starting the containers of a Pod on its node
+      - text: Creating new Pods when a Deployment has too few
+      - text: Starting Jobs at the times written in a CronJob
+    explain: >-
+      The scheduler watches for Pods whose `nodeName` is empty, filters and scores the nodes, and writes the
+      winner into the Pod. Starting the containers is the kubelet's work, and creating Pods (for Deployments,
+      Jobs or CronJobs) is done by controllers.
+
+  - id: daemonset-what
+    difficulty: 1
+    type: choice
+    prompt: >-
+      You need exactly one copy of a monitoring agent on **every node**, also on nodes that are added later.
+      Which controller does that?
+    options:
+      - text: DaemonSet
+        correct: true
+      - text: Deployment
+      - text: StatefulSet
+      - text: CronJob
+    explain: >-
+      A DaemonSet has no `replicas`: it keeps one Pod on each node and adds one when a node joins.
+      A Deployment keeps a *number* of Pods and lets the scheduler decide where they run, so a node can end up
+      with two copies or with none.
+
+  - id: cordon-effect
+    difficulty: 1
+    type: choice
+    prompt: What happens when you run `kubectl cordon k3d-lab-agent-1`?
+    options:
+      - text: The node accepts no new Pods; the Pods already running on it stay
+        correct: true
+      - text: All Pods on the node are evicted and recreated on other nodes
+      - text: The node is removed from the cluster
+      - text: The Pods on the node are paused until you run `kubectl uncordon`
+    explain: >-
+      `cordon` only marks the node unschedulable, so the scheduler's filter removes it for new Pods.
+      Nothing that runs there is touched. Emptying the node is the work of `kubectl drain`.
+
+  - id: job-what
+    difficulty: 1
+    type: choice
+    prompt: How does a **Job** differ from a Deployment?
+    options:
+      - text: A Job runs its Pods until they have finished successfully, and then stops
+        correct: true
+      - text: A Job runs one Pod on every node of the cluster
+      - text: A Job starts its containers again every time they exit, forever
+      - text: A Job gives each of its Pods a stable name and its own disk
+    explain: >-
+      A Job is for work that ends: it counts the Pods that exit with code 0 and is complete when it has enough.
+      Restarting forever is what a Deployment does, one Pod per node is a DaemonSet, and stable names with
+      their own disks belong to a StatefulSet.
+
+  - id: label-node-fill
+    difficulty: 1
+    type: fill
+    prompt: Type the command that puts the label `disk=ssd` on the node named `k3d-lab-agent-0`.
+    accept:
+      - '(kubectl|k) label (nodes?|no)[ /]k3d-lab-agent-0 disk=ssd( --overwrite)?'
+      - '(kubectl|k) label --overwrite (nodes?|no)[ /]k3d-lab-agent-0 disk=ssd'
+    answer: kubectl label node k3d-lab-agent-0 disk=ssd
+    explain: >-
+      `kubectl label` works on nodes as on any other object. A Pod can then ask for such a node with
+      `nodeSelector: {disk: ssd}`. To remove the label again: `kubectl label node k3d-lab-agent-0 disk-`.
+
+  # ---------------------------------------------------------------- core
+  - id: pending-insufficient-cpu
+    difficulty: 2
+    type: choice
+    prompt: |
+      A Pod stays `Pending`. `kubectl describe pod` ends with this event:
+
+      ```text
+      Warning  FailedScheduling  default-scheduler  0/3 nodes are available: 3 Insufficient cpu.
+      ```
+
+      What does it tell you?
+    options:
+      - text: No node has enough unreserved CPU left for the CPU **request** of this Pod
+        correct: true
+      - text: The processors of all 3 nodes are running at 100% at this moment
+      - text: The CPU **limit** of the Pod is set lower than its CPU request
+      - text: All 3 nodes are `NotReady`, so the scheduler cannot use any of them
+    explain: >-
+      The scheduler's filter compares the Pod's **requests** with what is left on each node after the requests
+      of the Pods already there. It does not look at how busy the processors really are. Zero of three nodes
+      passed, all three for the same reason. Lower the request, free some room, or add a node.
+
+  - id: required-vs-preferred
+    difficulty: 2
+    type: choice
+    prompt: >-
+      A Pod has a node affinity for the label `disk=ssd`. No node in the cluster carries that label.
+      What happens to the Pod?
+    options:
+      - text: With `required…` it stays `Pending`; with `preferred…` it runs on some other node
+        correct: true
+      - text: With `required…` it runs on some other node; with `preferred…` it stays `Pending`
+      - text: In both cases it stays `Pending` until a node gets the label
+      - text: In both cases it runs, and it moves when a node gets the label later
+    explain: >-
+      `requiredDuringScheduling…` is a filter: no matching node, no placement. `preferredDuringScheduling…`
+      only adds points to matching nodes, so without any the Pod simply lands elsewhere. Nothing ever moves
+      a running Pod afterwards: that is the `IgnoredDuringExecution` half of the name.
+
+  - id: toleration-is-permission
+    difficulty: 2
+    type: choice
+    prompt: |
+      The node `k3d-lab-agent-1` has the taint `dedicated=batch:NoSchedule`. The other two nodes have no taint.
+
+      You create a Pod with a matching toleration and no other scheduling rule. Where can the scheduler place it?
+    options:
+      - text: On any of the three nodes
+        correct: true
+      - text: Only on `k3d-lab-agent-1`
+      - text: Only on the two nodes without the taint
+      - text: Nowhere; it stays `Pending` until the node also gets a label
+    explain: >-
+      A toleration is a pass, not a destination: it stops the taint from filtering the node out, and nothing more.
+      The Pod can still land on any other node. To keep it on the tainted node you also need a node label and a
+      `nodeSelector` (or a required node affinity).
+
+  - id: taint-effects
+    difficulty: 2
+    type: multi
+    prompt: Which statements about taint effects are true? Select **all** that apply.
+    options:
+      - text: "`NoSchedule` keeps new Pods without a toleration away, but leaves running Pods alone"
+        correct: true
+      - text: "`NoExecute` also evicts running Pods that do not tolerate the taint"
+        correct: true
+      - text: "`PreferNoSchedule` leaves a Pod `Pending` when every node carries the taint"
+      - text: A toleration makes the scheduler prefer the tainted node
+    explain: >-
+      `NoSchedule` is a filter for new Pods only. `NoExecute` is the same filter plus the eviction of Pods that
+      already run there. `PreferNoSchedule` is only a lower score, so a Pod still gets a node when all of them
+      carry the taint. A toleration never attracts a Pod; it only allows the node.
+
+  - id: task-cron-now
+    difficulty: 2
+    type: task
+    prompt: |
+      In the namespace `exam-cron` there is a CronJob named `exam-report`. It runs once a day, at 03:00.
+
+      You need its result **now**. Start one run by hand, as a Job named `exam-report-now` in the same namespace, and let it finish.
+
+      Do not change the CronJob.
+    setup: |
+      for n in k3d-lab-server-0 k3d-lab-agent-0 k3d-lab-agent-1; do
+        kubectl uncordon $n
+        kubectl label node $n disk- dedicated- exam-tier- exam-pool-
+        for t in dedicated maintenance exam-dedicated; do kubectl taint node $n $t-; done
+      done >/dev/null 2>&1
+      kubectl delete namespace exam-cron --ignore-not-found >/dev/null 2>&1
+      kubectl create namespace exam-cron >/dev/null
+      cat <<'EOF' | kubectl apply -f - >/dev/null
+      apiVersion: batch/v1
+      kind: CronJob
+      metadata:
+        name: exam-report
+        namespace: exam-cron
+      spec:
+        schedule: "0 3 * * *"
+        jobTemplate:
+          spec:
+            template:
+              spec:
+                restartPolicy: Never
+                containers:
+                  - name: report
+                    image: busybox:1.36
+                    command: ["sh", "-c", "echo exam report ready; sleep 2"]
+      EOF
+    check: |
+      [ "$(kubectl get job exam-report-now -n exam-cron -o jsonpath='{.status.succeeded}')" = 1 ]
+      kubectl get job exam-report-now -n exam-cron -o jsonpath='{.spec.template.spec.containers[0].command}' | grep -q 'exam report ready'
+      [ "$(kubectl get cronjob exam-report -n exam-cron -o jsonpath='{.spec.schedule}')" = "0 3 * * *" ]
+    wait: 90
+    solution: |
+      kubectl create job exam-report-now --from=cronjob/exam-report -n exam-cron
+    hint: "`kubectl create job --help` shows an option that takes the Job's content **from** another object."
+    explain: >-
+      `kubectl create job NAME --from=cronjob/NAME` copies the CronJob's Job template into a new Job that
+      starts at once. The schedule is not touched. It is the standard way to test a CronJob or to run it
+      outside its timetable.
+
+  # ---------------------------------------------------------------- applied
+  - id: taint-fill
+    difficulty: 3
+    type: fill
+    prompt: >-
+      Type the command that puts a taint on the node `k3d-lab-agent-1`: key `gpu`, value `true`,
+      effect `NoSchedule`.
+    accept:
+      - '(kubectl|k) taint (nodes?|no)[ /]k3d-lab-agent-1 gpu=true:NoSchedule( --overwrite)?'
+      - '(kubectl|k) taint --overwrite (nodes?|no)[ /]k3d-lab-agent-1 gpu=true:NoSchedule'
+    answer: kubectl taint nodes k3d-lab-agent-1 gpu=true:NoSchedule
+    explain: >-
+      The form is `key=value:effect`. From now on only Pods with a matching toleration can be scheduled on the
+      node. `kubectl taint nodes k3d-lab-agent-1 gpu-` removes the taint again.
+
+  - id: ds-tainted-count
+    difficulty: 3
+    type: choice
+    prompt: >-
+      A cluster has 5 nodes. One of them carries the taint `dedicated=gpu:NoSchedule`. You create a DaemonSet
+      whose Pod template has no tolerations and no `nodeSelector`. How many Pods does it run?
+    options:
+      - text: "4: one on every node except the tainted one"
+        correct: true
+      - text: "5: a DaemonSet places its Pods without looking at taints"
+      - text: "1: a DaemonSet starts with one Pod, and you scale it up"
+      - text: "0: it waits until every node accepts its Pod"
+    explain: >-
+      A DaemonSet wants one Pod on every node that its Pods are allowed on. Taints count for them as for any
+      Pod, so the tainted node gets no copy until the template has a matching toleration. That is why real node
+      agents often tolerate everything with `operator: Exists`.
+
+  - id: choose-controller
+    difficulty: 3
+    type: choice
+    prompt: |
+      You have to run three things:
+
+      1. a log collector that must run on every node
+      2. a PostgreSQL database that needs a stable name and its own disk
+      3. a clean-up script that runs every night at 02:00
+
+      Which controllers fit, in this order?
+    options:
+      - text: DaemonSet, StatefulSet, CronJob
+        correct: true
+      - text: Deployment, StatefulSet, Job
+      - text: DaemonSet, Deployment, CronJob
+      - text: StatefulSet, DaemonSet, Job
+    explain: >-
+      One Pod per node is a DaemonSet. A database needs the stable identity and the per-Pod claim of a
+      StatefulSet (Level 6); a Deployment would give its Pods random names and one shared claim. Work that
+      repeats on a timetable is a CronJob; a plain Job runs only once.
+
+  - id: drain-facts
+    difficulty: 3
+    type: multi
+    prompt: Which statements about `kubectl drain <node>` are true? Select **all** that apply.
+    options:
+      - text: It cordons the node before it removes any Pod
+        correct: true
+      - text: It evicts Pods, so that their controllers create replacements on other nodes
+        correct: true
+      - text: It waits when an eviction would break a PodDisruptionBudget
+        correct: true
+      - text: It uncordons the node when the last Pod is gone
+      - text: With `--ignore-daemonsets` it also moves the DaemonSet Pods to other nodes
+    explain: >-
+      Drain cordons first, so that the replacements cannot come back to the same node, then evicts Pod after
+      Pod and retries any eviction that a budget refuses. It never uncordons: that is your decision when the
+      maintenance is over. `--ignore-daemonsets` means "leave those Pods where they are".
+
+  - id: task-pending-selector
+    difficulty: 3
+    type: task
+    prompt: |
+      In the namespace `exam-pending`, the Pod `exam-api` has been `Pending` since it was created.
+
+      Find out why, and get it **Running**.
+
+      The Pod itself must not be deleted or changed: fix the cluster, not the Pod.
+    setup: |
+      for n in k3d-lab-server-0 k3d-lab-agent-0 k3d-lab-agent-1; do
+        kubectl uncordon $n
+        kubectl label node $n disk- dedicated- exam-tier- exam-pool-
+        for t in dedicated maintenance exam-dedicated; do kubectl taint node $n $t-; done
+      done >/dev/null 2>&1
+      mkdir -p ~/.zero-to-hero/tmp
+      kubectl delete namespace exam-pending --ignore-not-found >/dev/null 2>&1
+      kubectl create namespace exam-pending >/dev/null
+      cat <<'EOF' | kubectl apply -f - >/dev/null
+      apiVersion: v1
+      kind: Pod
+      metadata:
+        name: exam-api
+        namespace: exam-pending
+      spec:
+        nodeSelector:
+          exam-tier: backend
+        containers:
+          - name: api
+            image: nginx:1.27-alpine
+      EOF
+      kubectl get pod exam-api -n exam-pending -o jsonpath='{.metadata.uid}' > ~/.zero-to-hero/tmp/exam-api.uid
+    check: |
+      [ "$(kubectl get pod exam-api -n exam-pending -o jsonpath='{.metadata.uid}')" = "$(cat ~/.zero-to-hero/tmp/exam-api.uid)" ]
+      [ "$(kubectl get pod exam-api -n exam-pending -o jsonpath='{.status.phase}')" = Running ]
+    wait: 90
+    solution: |
+      kubectl describe pod exam-api -n exam-pending | tail -n 5
+      kubectl label node k3d-lab-agent-0 exam-tier=backend
+    hint: >-
+      The Events at the end of `kubectl describe pod` name the filter that refused. Then compare what the Pod
+      asks for (`nodeSelector`) with what the nodes offer (`kubectl get nodes --show-labels`).
+    explain: >-
+      The event says that no node matched the Pod's node affinity/selector: the Pod has
+      `nodeSelector: {exam-tier: backend}` and no node carries that label. Labelling one node is enough.
+      The scheduler tries again by itself when a node changes, so the waiting Pod starts without being touched.
+
+  # ---------------------------------------------------------------- advanced
+  - id: pdb-scope
+    difficulty: 4
+    type: choice
+    prompt: >-
+      A Deployment with 3 replicas is protected by a PodDisruptionBudget with `minAvailable: 2`.
+      Which of these events can the budget hold back?
+    options:
+      - text: "`kubectl drain` tries to evict a second Pod before the first one is replaced"
+        correct: true
+      - text: A node crashes while another Pod of the app is still starting
+      - text: Somebody runs `kubectl delete pod` on two of the three Pods
+      - text: Somebody scales the Deployment down to 1 replica with `kubectl scale`
+    explain: >-
+      A budget is enforced in one place only: the **eviction** request that `kubectl drain` and cluster upgrades
+      use. It cannot prevent a crash, and plain deletes and scaling do not ask it. So a budget protects you
+      against maintenance, not against accidents or mistakes.
+
+  - id: dedicated-node
+    difficulty: 4
+    type: multi
+    prompt: >-
+      The node `gpu-1` must run **only** the Pods of the ML team, and those Pods must run **only** on `gpu-1`.
+      Which pieces do you need? Select **all** that apply.
+    options:
+      - text: A taint on `gpu-1`
+        correct: true
+      - text: A toleration for that taint in the ML Pods
+        correct: true
+      - text: A label on `gpu-1` and a `nodeSelector` for it in the ML Pods
+        correct: true
+      - text: A PodDisruptionBudget for the ML Pods
+      - text: "`kubectl cordon gpu-1`"
+    explain: >-
+      The taint keeps every other Pod out, and the toleration lets the ML Pods past it. That alone would still
+      let them land on other nodes, so the label with a `nodeSelector` keeps them in. A budget is about
+      maintenance, and a cordoned node would refuse the ML Pods too.
+
+  - id: cron-forbid
+    difficulty: 4
+    type: choice
+    prompt: |
+      A CronJob contains:
+
+      ```yaml
+      spec:
+        schedule: "*/5 * * * *"
+        concurrencyPolicy: Forbid
+      ```
+
+      One run takes 12 minutes. A run starts at 10:00. What happens at 10:05 and at 10:10?
+    options:
+      - text: Nothing is started; both runs are skipped because the 10:00 run is still going
+        correct: true
+      - text: A second and a third Job start and run beside the first one
+      - text: The 10:00 run is stopped each time and a new one starts
+      - text: The two runs wait in a queue and start when the 10:00 run has finished
+    explain: >-
+      `Forbid` skips a scheduled run while the previous one is still running; skipped runs are not queued.
+      Running side by side is `Allow` (the default), and stopping the old run in favour of the new one is
+      `Replace`. The next run here starts at 10:15.
+
+  - id: task-toleration
+    difficulty: 4
+    type: task
+    prompt: |
+      The node `k3d-lab-agent-1` is reserved for batch work. It carries the taint `exam-dedicated=batch:NoSchedule` and the label `exam-pool=batch`.
+
+      In the namespace `exam-taint`, the Deployment `exam-batch` should run its 2 Pods on that node, but they never start.
+
+      Find out why and fix the **Deployment**, so that both Pods run on `k3d-lab-agent-1`. The taint must stay on the node.
+
+      The manifest that was applied is in `~/exam-batch.yaml` (use the Files button or any editor).
+    setup: |
+      for n in k3d-lab-server-0 k3d-lab-agent-0 k3d-lab-agent-1; do
+        kubectl uncordon $n
+        kubectl label node $n disk- dedicated- exam-tier- exam-pool-
+        for t in dedicated maintenance exam-dedicated; do kubectl taint node $n $t-; done
+      done >/dev/null 2>&1
+      kubectl delete namespace exam-taint --ignore-not-found >/dev/null 2>&1
+      kubectl create namespace exam-taint >/dev/null
+      kubectl taint nodes k3d-lab-agent-1 exam-dedicated=batch:NoSchedule --overwrite >/dev/null
+      kubectl label node k3d-lab-agent-1 exam-pool=batch --overwrite >/dev/null
+      cat > ~/exam-batch.yaml <<'EOF'
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: exam-batch
+        namespace: exam-taint
+      spec:
+        replicas: 2
+        selector:
+          matchLabels:
+            app: exam-batch
+        template:
+          metadata:
+            labels:
+              app: exam-batch
+          spec:
+            nodeSelector:
+              exam-pool: batch
+            containers:
+              - name: worker
+                image: nginx:1.27-alpine
+      EOF
+      kubectl apply -f ~/exam-batch.yaml >/dev/null
+    check: |
+      [ "$(kubectl get node k3d-lab-agent-1 -o jsonpath='{.spec.taints[?(@.key=="exam-dedicated")].effect}')" = NoSchedule ]
+      [ "$(kubectl get deploy exam-batch -n exam-taint -o jsonpath='{.status.readyReplicas}')" = 2 ]
+      [ "$(kubectl get pods -n exam-taint -l app=exam-batch --field-selector spec.nodeName=k3d-lab-agent-1,status.phase=Running --no-headers | wc -l)" -eq 2 ]
+    wait: 90
+    solution: |
+      cat > ~/exam-batch.yaml <<'EOF'
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: exam-batch
+        namespace: exam-taint
+      spec:
+        replicas: 2
+        selector:
+          matchLabels:
+            app: exam-batch
+        template:
+          metadata:
+            labels:
+              app: exam-batch
+          spec:
+            nodeSelector:
+              exam-pool: batch
+            tolerations:
+              - key: exam-dedicated
+                operator: Equal
+                value: batch
+                effect: NoSchedule
+            containers:
+              - name: worker
+                image: nginx:1.27-alpine
+      EOF
+      kubectl apply -f ~/exam-batch.yaml
+    hint: >-
+      Describe one of the waiting Pods and read the `FailedScheduling` event. The `nodeSelector` already sends
+      the Pods to the right node. What do they still need to be let in?
+    explain: >-
+      The event reports an untolerated taint: the `nodeSelector` allows only `k3d-lab-agent-1`, and that node
+      refuses Pods without a toleration for `exam-dedicated=batch:NoSchedule`. Adding the toleration to the Pod
+      template completes the pair: the selector keeps the Pods in, the taint and toleration keep the others out.
+
+  - id: task-job-fix
+    difficulty: 4
+    type: task
+    prompt: |
+      In the namespace `exam-job`, the Job `exam-import` should print `import finished` and complete. Instead, every one of its Pods fails.
+
+      Find out why, and make a Job named `exam-import` in that namespace complete successfully, with the same image and the same message.
+
+      The manifest that was applied is in `~/exam-import.yaml` (use the Files button or any editor).
+    setup: |
+      for n in k3d-lab-server-0 k3d-lab-agent-0 k3d-lab-agent-1; do
+        kubectl uncordon $n
+        kubectl label node $n disk- dedicated- exam-tier- exam-pool-
+        for t in dedicated maintenance exam-dedicated; do kubectl taint node $n $t-; done
+      done >/dev/null 2>&1
+      kubectl delete namespace exam-job --ignore-not-found >/dev/null 2>&1
+      kubectl create namespace exam-job >/dev/null
+      cat > ~/exam-import.yaml <<'EOF'
+      apiVersion: batch/v1
+      kind: Job
+      metadata:
+        name: exam-import
+        namespace: exam-job
+      spec:
+        backoffLimit: 4
+        template:
+          spec:
+            restartPolicy: Never
+            containers:
+              - name: import
+                image: busybox:1.36
+                command: ["sh", "-c", "sleep 1 && ecoh import finished"]
+      EOF
+      kubectl apply -f ~/exam-import.yaml >/dev/null
+    check: |
+      [ "$(kubectl get job exam-import -n exam-job -o jsonpath='{.status.succeeded}')" = 1 ]
+      kubectl logs job/exam-import -n exam-job | grep -q 'import finished'
+      kubectl get job exam-import -n exam-job -o jsonpath='{.spec.template.spec.containers[0].image}' | grep -q '^busybox'
+    wait: 90
+    solution: |
+      kubectl logs job/exam-import -n exam-job || true
+      sed -i 's/ecoh/echo/' ~/exam-import.yaml
+      kubectl delete job exam-import -n exam-job
+      kubectl apply -f ~/exam-import.yaml
+    hint: >-
+      The Pods of a Job keep their logs after they have failed. And remember that the Pod template of an
+      existing Job cannot be changed.
+    explain: >-
+      `kubectl logs job/exam-import -n exam-job` shows `sh: ecoh: not found`: a typing error in the command,
+      so every Pod exits with an error and the Job retries until its `backoffLimit`. A Job's template is
+      immutable, so the repair is: correct the file, delete the Job, apply again.
+
+  # ---------------------------------------------------------------- expert
+  - id: rollout-blocked-by-anti-affinity
+    difficulty: 5
+    type: choice
+    prompt: |
+      A Deployment has 3 replicas on a cluster of 3 nodes. Its Pod template has a **required** pod anti-affinity against its own label, with `topologyKey: kubernetes.io/hostname`.
+
+      You change the image. The rollout never finishes:
+
+      ```text
+      NAME                   READY   STATUS    NODE
+      web-6c9f7d6b5-2xkqp    1/1     Running   k3d-lab-server-0
+      web-6c9f7d6b5-8hjdm    1/1     Running   k3d-lab-agent-0
+      web-6c9f7d6b5-wq4zv    1/1     Running   k3d-lab-agent-1
+      web-7d4b8c9f6d-t5n2r   0/1     Pending   <none>
+      ```
+
+      Why is the new Pod `Pending`?
+    options:
+      - text: The update starts a new Pod before it stops an old one, and no node is free of Pods it must avoid
+        correct: true
+      - text: The new image cannot be downloaded, so the scheduler does not choose a node for the Pod
+      - text: The scheduler places Pods of a new version only after all Pods of the old version are gone
+      - text: The three running Pods have reserved all the CPU of the nodes, so a fourth Pod does not fit
+    explain: >-
+      With 3 replicas the default rolling update may add one Pod (`maxSurge`) but may not remove one first
+      (`maxUnavailable` rounds down to 0). The extra Pod carries the same label and the same rule, and each node
+      already runs a Pod it must not join, so the filter removes all three nodes. Use a `preferred` rule,
+      fewer replicas than nodes, or `maxUnavailable: 1`. An image problem would show after scheduling, as
+      `ImagePullBackOff` on a node.
+
+  - id: mixed-reasons
+    difficulty: 5
+    type: choice
+    prompt: |
+      A Pod has `nodeSelector: {disk: ssd}` and no tolerations. It is `Pending`. Its `FailedScheduling` event says that 0 of 3 nodes are available: 1 node had an untolerated taint (`dedicated=batch`), and 2 nodes didn't match the Pod's node affinity/selector.
+
+      `kubectl get nodes -L disk` shows that no node carries the label `disk` at all. Which **single** action lets the Pod start?
+    options:
+      - text: Label one of the two nodes without a taint with `disk=ssd`
+        correct: true
+      - text: Label the tainted node with `disk=ssd`
+      - text: Remove the taint from the tainted node
+      - text: Delete the Pod and create it again with a toleration for the taint
+    explain: >-
+      Every node must pass **all** filters. The two untainted nodes fail only on the label, so labelling one of
+      them is enough. The tainted node fails twice: it has the taint and it also lacks the label, but the
+      message counts each node under one reason only. Labelling it leaves the taint in the way, and removing
+      the taint or adding a toleration leaves the missing label.
+
+  - id: task-drain-pdb
+    difficulty: 5
+    type: task
+    prompt: |
+      The node `k3d-lab-agent-1` needs maintenance, but `kubectl drain` never finishes on it. The cause is in the namespace `exam-drain`.
+
+      Find the cause, fix it, drain the node, and then put the node back into service. The required end state:
+
+      - no Pod of the Deployment `exam-shop` runs on `k3d-lab-agent-1` any more
+      - `k3d-lab-agent-1` accepts new Pods again
+      - `exam-shop` is fully ready, with at least 2 replicas
+      - the PodDisruptionBudget `exam-shop` still exists, still protects at least 1 Pod, and allows a drain
+    setup: |
+      for n in k3d-lab-server-0 k3d-lab-agent-0 k3d-lab-agent-1; do
+        kubectl uncordon $n
+        kubectl label node $n disk- dedicated- exam-tier- exam-pool-
+        for t in dedicated maintenance exam-dedicated; do kubectl taint node $n $t-; done
+      done >/dev/null 2>&1
+      kubectl delete poddisruptionbudget shop -n default --ignore-not-found >/dev/null 2>&1
+      kubectl delete namespace exam-drain --ignore-not-found >/dev/null 2>&1
+      kubectl create namespace exam-drain >/dev/null
+      # Both replicas must start on agent-1: close the two other nodes while they are scheduled.
+      kubectl cordon k3d-lab-server-0 k3d-lab-agent-0 >/dev/null
+      cat <<'EOF' | kubectl apply -f - >/dev/null
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: exam-shop
+        namespace: exam-drain
+      spec:
+        replicas: 2
+        selector:
+          matchLabels:
+            app: exam-shop
+        template:
+          metadata:
+            labels:
+              app: exam-shop
+          spec:
+            containers:
+              - name: web
+                image: nginx:1.27-alpine
+      ---
+      apiVersion: policy/v1
+      kind: PodDisruptionBudget
+      metadata:
+        name: exam-shop
+        namespace: exam-drain
+      spec:
+        minAvailable: 2
+        selector:
+          matchLabels:
+            app: exam-shop
+      EOF
+      for i in $(seq 1 20); do
+        [ "$(kubectl get pods -n exam-drain -l app=exam-shop --field-selector spec.nodeName=k3d-lab-agent-1 --no-headers 2>/dev/null | wc -l)" -ge 2 ] && break
+        sleep 1
+      done
+      kubectl uncordon k3d-lab-server-0 k3d-lab-agent-0 >/dev/null
+    check: |
+      [ -z "$(kubectl get pods -n exam-drain -l app=exam-shop --field-selector spec.nodeName=k3d-lab-agent-1 -o name)" ]
+      [ "$(kubectl get node k3d-lab-agent-1 -o jsonpath='{.spec.unschedulable}')" != true ]
+      [ "$(kubectl get deploy exam-shop -n exam-drain -o jsonpath='{.status.readyReplicas}')" -ge 2 ]
+      [ "$(kubectl get deploy exam-shop -n exam-drain -o jsonpath='{.status.readyReplicas}')" = "$(kubectl get deploy exam-shop -n exam-drain -o jsonpath='{.spec.replicas}')" ]
+      [ "$(kubectl get pdb exam-shop -n exam-drain -o jsonpath='{.status.desiredHealthy}')" -ge 1 ]
+      [ "$(kubectl get pdb exam-shop -n exam-drain -o jsonpath='{.status.disruptionsAllowed}')" -ge 1 ]
+    wait: 90
+    solution: |
+      kubectl get pdb -n exam-drain
+      cat <<'EOF' | kubectl apply -f -
+      apiVersion: policy/v1
+      kind: PodDisruptionBudget
+      metadata:
+        name: exam-shop
+        namespace: exam-drain
+      spec:
+        minAvailable: 1
+        selector:
+          matchLabels:
+            app: exam-shop
+      EOF
+      kubectl drain k3d-lab-agent-1 --ignore-daemonsets --delete-emptydir-data --force --timeout=180s
+      kubectl uncordon k3d-lab-agent-1
+    hint: >-
+      Try the drain with `--timeout=20s` and read what it prints. `kubectl get pdb -n exam-drain` shows how many
+      disruptions are allowed. A budget can be changed with `kubectl edit`, or exported with `-o yaml`,
+      corrected and applied again. Scaling the app up is another way to make room.
+    explain: >-
+      The budget asked for `minAvailable: 2` while the Deployment has exactly 2 replicas, so
+      `ALLOWED DISRUPTIONS` was 0 and every eviction was refused: drain retried forever. With `minAvailable: 1`
+      (or with a third replica) one Pod at a time may leave, drain waits for each replacement to become ready,
+      and the node empties. After `uncordon` nothing moves back by itself.
+
+  - id: task-spread
+    difficulty: 5
+    type: task
+    prompt: |
+      In the namespace `exam-spread`, create a Deployment named `exam-web`:
+
+      - image `nginx:1.27-alpine`, 3 replicas, Pods labelled `app=exam-web`
+      - the scheduler must be **forbidden** to place two of these Pods on the same node (a rule, not a preference)
+
+      All three Pods must be running, each on a different node.
+    setup: |
+      for n in k3d-lab-server-0 k3d-lab-agent-0 k3d-lab-agent-1; do
+        kubectl uncordon $n
+        kubectl label node $n disk- dedicated- exam-tier- exam-pool-
+        for t in dedicated maintenance exam-dedicated; do kubectl taint node $n $t-; done
+      done >/dev/null 2>&1
+      kubectl delete namespace exam-spread --ignore-not-found >/dev/null 2>&1
+      kubectl create namespace exam-spread >/dev/null
+    check: |
+      [ "$(kubectl get deploy exam-web -n exam-spread -o jsonpath='{.status.readyReplicas}')" = 3 ]
+      [ "$(kubectl get pods -n exam-spread -l app=exam-web --field-selector=status.phase=Running -o jsonpath='{range .items[*]}{.spec.nodeName}{"\n"}{end}' | sort -u | grep -c .)" = 3 ]
+      kubectl get deploy exam-web -n exam-spread -o json | jq -e '.spec.template.spec | ((.affinity.podAntiAffinity.requiredDuringSchedulingIgnoredDuringExecution // []) | length > 0) or ((.topologySpreadConstraints // []) | any(.whenUnsatisfiable == "DoNotSchedule"))' >/dev/null
+      kubectl get deploy exam-web -n exam-spread -o jsonpath='{.spec.template.spec.containers[0].image}' | grep -q '^nginx:1.27-alpine$'
+    wait: 90
+    solution: |
+      cat <<'EOF' | kubectl apply -f -
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: exam-web
+        namespace: exam-spread
+      spec:
+        replicas: 3
+        selector:
+          matchLabels:
+            app: exam-web
+        template:
+          metadata:
+            labels:
+              app: exam-web
+          spec:
+            affinity:
+              podAntiAffinity:
+                requiredDuringSchedulingIgnoredDuringExecution:
+                  - labelSelector:
+                      matchLabels:
+                        app: exam-web
+                    topologyKey: kubernetes.io/hostname
+            containers:
+              - name: web
+                image: nginx:1.27-alpine
+      EOF
+    hint: >-
+      `kubectl create deployment exam-web --image=nginx:1.27-alpine --replicas=3 -n exam-spread --dry-run=client -o yaml`
+      gives you a manifest to start from. The rule goes into the Pod template; `kubectl explain` knows the
+      field names under `deployment.spec.template.spec.affinity`.
+    explain: >-
+      A required pod anti-affinity against the Pods' own label, with `topologyKey: kubernetes.io/hostname`,
+      makes the filter remove every node that already runs one of them. A topology spread constraint with
+      `maxSkew: 1` and `whenUnsatisfiable: DoNotSchedule` is accepted as well. A `preferred` rule would
+      usually give the same picture, but it would not forbid anything.
