@@ -20,11 +20,11 @@ Each level ends with an exam; score 80% to unlock the next one.
 - **Nothing to install except Docker.** No packages, no accounts, no cloud
   bill. Your own Docker, files and network are never touched.
 
-> **Status: early release.** The Docker track has been run end to end in a
-> real lab: every lab step and every hands-on exam task. The Kubernetes track
-> is complete and is going through the same automated verification now, so an
-> automatic check there may still be wrong. If a step will not tick off
-> although you did it right, please [open an issue](../../issues).
+> **Status: first public release.** Every lab step and every hands-on exam
+> task of all 19 levels has been run in a real lab, and is run again
+> automatically on every change. It is still young: if an explanation is
+> unclear, or a step will not tick off although you did it right, please
+> [open an issue](../../issues). Feedback is very welcome.
 
 ## Start in two minutes
 

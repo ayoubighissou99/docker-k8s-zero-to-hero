@@ -57,6 +57,13 @@ async function ensureCluster() {
   throw new Error('cluster did not become ready in 8 minutes');
 }
 
+/** Run a failing check once more with tracing: the last lines show the assertion that failed and the values it saw. */
+async function why(script) {
+  const r = await runScript(`set -x\n${script}`, { env: checkEnv(), timeout: 45_000 });
+  const lines = r.err.split('\n').filter((l) => l.startsWith('+')).slice(-4).map((l) => `        ${l.slice(0, 200)}`);
+  return lines.length ? `\n        last commands of the check:\n${lines.join('\n')}` : '';
+}
+
 const course = loadCourse(COURSE_DIR);
 const levels = course.tracks
   .filter((t) => !trackFilter || t.id === trackFilter)
@@ -115,7 +122,7 @@ for (const level of levels) {
         for (let n = 0; n < 6 && !r.ok; n++) { await sleep(4000); r = await runScript(script, { timeout }); }
       }
       if (!r.ok && !expect.anyExit) { fail(where, `the command failed (exit ${r.code}): ${script.trim().split('\n')[0]}`, tail(r)); continue; }
-      if (expect.test && !(await runCheck(expect.test, step.wait || (kube ? 60 : 5)))) { fail(where, 'the check does not pass after running the command', `        check: ${expect.testSrc.trim().split('\n').join('\n               ')}`); continue; }
+      if (expect.test && !(await runCheck(expect.test, step.wait || (kube ? 60 : 5)))) { fail(where, 'the check does not pass after running the command', `        check: ${expect.testSrc.trim().split('\n').join('\n               ')}${await why(expect.test)}`); continue; }
       ok(where, script.trim().split('\n')[0].slice(0, 70));
     }
   }
@@ -131,7 +138,7 @@ for (const level of levels) {
     if (await runCheck(q.check, 0)) { fail(where, 'the check passes BEFORE the task is solved (the learner would get the point for free)'); continue; }
     const r = await runScript(q.solution, { timeout });
     if (!r.ok) { fail(where, `the model solution failed (exit ${r.code})`, tail(r)); continue; }
-    if (!(await runCheck(q.check, q.wait || (kube ? 90 : 5)))) { fail(where, 'the check does not pass after the model solution', `        check: ${q.checkSrc.trim().split('\n').join('\n               ')}`); continue; }
+    if (!(await runCheck(q.check, q.wait || (kube ? 90 : 5)))) { fail(where, 'the check does not pass after the model solution', `        check: ${q.checkSrc.trim().split('\n').join('\n               ')}${await why(q.check)}`); continue; }
     ok(where);
   }
 }

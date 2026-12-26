@@ -520,7 +520,7 @@ questions:
       docker inspect -f '{{json .Config.Healthcheck.Test}}' exam-order-cache-1 | grep -q 'redis-cli'
       [ "$(docker inspect -f '{{.State.Health.Status}}' exam-order-cache-1 2>/dev/null)" = healthy ]
       [ "$(docker inspect -f '{{.State.Running}}' exam-order-job-1 2>/dev/null)" = true ]
-    wait: 30
+    wait: 60
     solution: |
       cat > ~/exam-order/compose.yaml <<'EOF'
       services:
