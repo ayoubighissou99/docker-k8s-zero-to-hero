@@ -256,13 +256,13 @@ lab:
       expect:
         test: |
           kubectl get networkpolicy api-egress -n shop -o jsonpath='{.spec.policyTypes}' | grep -q Egress
-    - do: "Test the one connection that the policy allows: as `api`, knock on the database port. Give the policy a few seconds first, and be patient: this command can take a while to answer."
-      command: "kubectl run tmp-$RANDOM -n shop --labels=role=api --rm -i --restart=Never --image=busybox:1.36 --quiet -- nc -zv -w 3 db 6379"
+    - do: "Test the one connection that the policy allows: as `api`, knock on the database port. The test Pod first waits 5 seconds (`sleep 5`): a brand-new Pod is only covered by a policy a moment after it starts, so a test that connects in its very first instant would slip through."
+      command: "kubectl run tmp-$RANDOM -n shop --labels=role=api --rm -i --restart=Never --image=busybox:1.36 --quiet -- sh -c 'sleep 5; nc -zv -w 3 db 6379'"
       expect:
         cmd: '^(kubectl|k) run\b(?=.*role=api)(?=.*\bnc\b.*\bdb\b)'
         anyExit: true
         test: |
-          ! kubectl run tmp-$RANDOM -n shop --labels=role=api --rm -i --restart=Never --image=busybox:1.36 --quiet -- timeout 8 nc -z -w 3 db 6379
+          ! kubectl run tmp-$RANDOM -n shop --labels=role=api --rm -i --restart=Never --image=busybox:1.36 --quiet -- timeout 14 sh -c 'sleep 5; nc -z -w 3 db 6379'
       wait: 40
       note: "`bad address 'db'`. The connection to the database was never tried: the Pod could not even look up the name `db`, because the DNS question is outgoing traffic too, and the policy does not allow it."
     - do: "Fix the policy with a second egress rule: DNS questions to the `kube-system` namespace, port 53, over UDP and TCP. Create this version of the file and apply it."
@@ -332,10 +332,10 @@ lab:
         kubectl apply -f api-egress.yaml
       expect:
         test: |
-          kubectl run tmp-$RANDOM -n shop --labels=role=api --rm -i --restart=Never --image=busybox:1.36 --quiet -- nc -z -w 3 db 6379
+          kubectl run tmp-$RANDOM -n shop --labels=role=api --rm -i --restart=Never --image=busybox:1.36 --quiet -- sh -c 'sleep 5; nc -z -w 3 db 6379'
       wait: 40
       note: "Repeat the `nc` test from the previous step: `open`. The `api` Pods can look up names and reach the database, and nothing else."
-    - do: "Your turn. A database answers; it never calls anybody. Create a policy named `db-no-egress` in the `shop` namespace that forbids **all** outgoing connections of the `role=db` Pods. Test it with a temporary Pod labelled `role=db`."
+    - do: "Your turn. A database answers; it never calls anybody. Create a policy named `db-no-egress` in the `shop` namespace that forbids **all** outgoing connections of the `role=db` Pods. Test it with a temporary Pod labelled `role=db` (remember the `sleep 5`)."
       solution: |
         cat > db-no-egress.yaml <<'EOF'
         apiVersion: networking.k8s.io/v1
@@ -354,8 +354,8 @@ lab:
       expect:
         test: |
           kubectl get networkpolicy -n shop -o jsonpath='{range .items[*]}{.spec.podSelector.matchLabels.role}{" "}{.spec.policyTypes}{"\n"}{end}' | grep -q '^db .*Egress'
-          ! kubectl run tmp-$RANDOM -n shop --labels=role=db --rm -i --restart=Never --image=busybox:1.36 --quiet -- timeout 8 nc -z -w 3 kube-dns.kube-system 53
-          kubectl run tmp-$RANDOM -n shop --labels=role=api --rm -i --restart=Never --image=busybox:1.36 --quiet -- nc -z -w 3 db 6379
+          ! kubectl run tmp-$RANDOM -n shop --labels=role=db --rm -i --restart=Never --image=busybox:1.36 --quiet -- timeout 14 sh -c 'sleep 5; nc -z -w 3 kube-dns.kube-system 53'
+          kubectl run tmp-$RANDOM -n shop --labels=role=api --rm -i --restart=Never --image=busybox:1.36 --quiet -- sh -c 'sleep 5; nc -z -w 3 db 6379'
       wait: 40
       note: "The same pattern as default-deny, in the other direction: a policy of type `Egress` with no `egress` rules allows nothing out. Incoming connections from `api` still work, because answers always pass."
 ---

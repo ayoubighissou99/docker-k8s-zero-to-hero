@@ -108,7 +108,12 @@ for (const level of levels) {
         if (!lines.some((l) => expect.cmdRe.test(l))) warn(where, `no line of the solution matches expect.cmd (${expect.cmd})`);
       }
 
-      const r = await runScript(script, { timeout });
+      let r = await runScript(script, { timeout });
+      // A learner whose curl is refused one second after starting something
+      // simply tries again; so does the verifier, for plain network probes.
+      if (!r.ok && !expect.anyExit && !step.solution && /^\s*(curl|wget)\b/.test(script)) {
+        for (let n = 0; n < 6 && !r.ok; n++) { await sleep(4000); r = await runScript(script, { timeout }); }
+      }
       if (!r.ok && !expect.anyExit) { fail(where, `the command failed (exit ${r.code}): ${script.trim().split('\n')[0]}`, tail(r)); continue; }
       if (expect.test && !(await runCheck(expect.test, step.wait || (kube ? 60 : 5)))) { fail(where, 'the check does not pass after running the command', `        check: ${expect.testSrc.trim().split('\n').join('\n               ')}`); continue; }
       ok(where, script.trim().split('\n')[0].slice(0, 70));

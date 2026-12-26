@@ -367,11 +367,37 @@ class Kube extends EventEmitter {
     for (;;) {
       try {
         const nodes = await list('/api/v1/nodes');
-        if (nodes.length >= 3 && nodes.every((n) => (n.status.conditions || []).some((c) => c.type === 'Ready' && c.status === 'True'))) return;
+        if (nodes.length >= 3 && nodes.every((n) => (n.status.conditions || []).some((c) => c.type === 'Ready' && c.status === 'True'))) break;
         this.#set(this.status, `Waiting for the nodes to report Ready (${nodes.length}/3)…`);
       } catch { /* proxy or API still starting */ }
       if (Date.now() > until) throw new Error('The cluster did not become ready in time. Use "Rebuild cluster" to start fresh.');
       await sleep(1500);
+    }
+    await this.#waitForAddons();
+  }
+
+  /**
+   * A new cluster installs its add-ons (DNS, the ingress controller, storage,
+   * metrics) during its first minute. Lessons use them from their first
+   * step, so "ready" waits for them, but never forever.
+   */
+  async #waitForAddons() {
+    const wanted = ['coredns', 'local-path-provisioner', 'metrics-server', 'traefik'];
+    const until = Date.now() + 240_000;
+    for (;;) {
+      let up = 0;
+      try {
+        const deployments = await list('/apis/apps/v1/namespaces/kube-system/deployments');
+        up = wanted.filter((name) => deployments.some((d) => d.metadata.name === name && (d.status.availableReplicas || 0) >= 1)).length;
+        if (up === wanted.length) {
+          // The ingress controller is reachable once its load balancer has an address.
+          const svc = await api('/api/v1/namespaces/kube-system/services/traefik');
+          if ((svc.status?.loadBalancer?.ingress || []).length > 0) return;
+        }
+      } catch { /* not there yet */ }
+      if (Date.now() > until) { log('kube: add-ons were not all ready after 4 minutes; continuing'); return; }
+      this.#set(this.status, `Starting the cluster's add-ons: DNS, ingress, storage, metrics (${up} of ${wanted.length} ready)…`);
+      await sleep(2000);
     }
   }
 

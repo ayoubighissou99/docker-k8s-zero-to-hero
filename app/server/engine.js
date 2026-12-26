@@ -109,6 +109,11 @@ class Engine extends EventEmitter {
     const args = ['dockerd', '--host=unix:///var/run/docker.sock'];
     const bip = bridgeAddress();
     if (bip) args.push(`--bip=${bip}`);
+    // Do not hand the laptop's DNS search domain (office and cloud networks
+    // set one) down to the learner's containers. With it, `nslookup api` looks
+    // up "api.<that domain>" first and reports a failure the lesson does not
+    // expect; without it every lab behaves the same on every network.
+    args.push('--dns-search=.');
     if (REGISTRY_MIRROR) {
       args.push(`--registry-mirror=${REGISTRY_MIRROR}`);
       if (REGISTRY_MIRROR.startsWith('http://')) args.push(`--insecure-registry=${new URL(REGISTRY_MIRROR).host}`);
