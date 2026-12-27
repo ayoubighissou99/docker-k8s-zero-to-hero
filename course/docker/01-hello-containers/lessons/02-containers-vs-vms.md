@@ -35,7 +35,7 @@ scene:
         - set: {id: gos1, tone: red}
         - set: {id: gos2, tone: red}
         - pulse: [gos1, gos2]
-    - say: "A **container** is just a normal program on the host, fenced off so that it only sees its own files, processes and network. All containers **share the host's kernel**: there is no guest OS."
+    - say: "A **container** is just a normal program on the host, fenced off so that it only sees its own files, processes and network. All containers **share the host's kernel**, the core of its operating system: there is no guest OS."
       do:
         - focus: [ctside, hw2, hos, eng, ca, cb]
         - pulse: [hos]

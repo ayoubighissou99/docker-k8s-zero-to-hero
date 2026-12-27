@@ -198,7 +198,7 @@ spec:
 
 - **The app must react to SIGTERM**: stop taking new work, finish the current requests, exit. Most web servers and frameworks do this already. If it ignores the signal, every stop takes the full grace period and ends with a kill.
 - **Give it enough time.** If finishing a request can take 40 seconds, 30 is too short: raise `terminationGracePeriodSeconds`.
-- **A short `preStop` sleep helps.** Steps 1 and 2 run in parallel, so for a moment requests can still arrive at a Pod that is already stopping. Sleeping a few seconds before SIGTERM lets the Services catch up. The hook's time counts inside the grace period.
+- **A short `preStop` sleep helps.** The Pod leaves its Services while its shutdown has already begun, so for a moment requests can still arrive at a Pod that is stopping. Sleeping a few seconds before SIGTERM lets the Services catch up. The hook's time counts inside the grace period.
 
 > **Common mistake:** starting the app through a shell script that does not pass signals on. The shell is then the main process, the app never hears SIGTERM, and every shutdown takes 30 seconds. Start the app directly (the *exec form* of `CMD` from the Docker track).
 

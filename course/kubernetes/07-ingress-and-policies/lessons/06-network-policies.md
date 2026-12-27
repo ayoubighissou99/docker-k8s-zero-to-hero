@@ -236,7 +236,7 @@ lab:
       expect:
         cmd: '^(kubectl|k) run\b(?=.*role=web)(?=.*\bwget\b.*\bapi\b)'
       note: "`Hostname: api-…`: the door is open for `web`. Run the same line with `role=blog` and it fails. The policy looks only at labels, so your temporary Pod was treated exactly like a real `web` Pod."
-    - do: "Your turn. Open the last door: Pods labelled `role=db` must accept connections from Pods labelled `role=api`, on TCP port 6379, and from nobody else. Name the policy `db-allow-api`, then test it with a temporary Pod labelled `role=api` and the `nc` command from above."
+    - do: "Your turn. Open the last door: Pods labelled `role=db` must accept connections from Pods labelled `role=api`, on TCP port 6379, and from nobody else. Name the policy `db-allow-api`, then test it with a temporary Pod labelled `role=api` that runs `nc -zv -w 3 db 6379`."
       solution: |
         cat > db-allow-api.yaml <<'EOF'
         apiVersion: networking.k8s.io/v1

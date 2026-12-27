@@ -171,7 +171,7 @@ lab:
       wait: 90
       note: "No taints left on the node cards. A forgotten taint is a classic cause of `Pending` Pods weeks later, so always remove the ones you add for a test."
 ---
-Labels and affinity let a Pod **choose** its nodes. Sometimes you need the reverse: a node that **refuses** Pods. A node with expensive graphics cards should not fill up with ordinary web servers. A node with a problem should receive nothing new.
+Labels and affinity let a Pod **choose** its nodes. Sometimes you need the reverse: a node that **refuses** Pods. A node with expensive graphics cards should not fill up with ordinary web servers. A node with a problem should receive nothing new. The mark that keeps Pods away is a **taint**. The pass that lets a Pod in anyway is a **toleration**.
 
 ## A taint pushes Pods away
 

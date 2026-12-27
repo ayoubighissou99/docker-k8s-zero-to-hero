@@ -129,4 +129,4 @@ Most images contain only their own program and no network tools. So professional
 | `wget -qO- -T 3 URL` | Does the web server there answer? (`-T 3`: give up after 3 seconds) |
 | `nslookup NAME` | Which address belongs to this name? |
 
-Watch the picture on the right while you do the lab: the `bridge` network card lists its members.
+Watch the live picture while you do the lab: the `bridge` network card lists its members.

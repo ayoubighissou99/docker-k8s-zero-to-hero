@@ -124,7 +124,10 @@ async function onCommand(cmd) {
     return;
   }
   const x = await explain(cmd);
-  if (!x) return;
+  if (x) showExplanation(x, cmd);
+}
+
+function showExplanation(x, cmd) {
   explainer.show(x, cmd);
   if (ended.has(cmd.id)) explainer.finish(ended.get(cmd.id));
   state.mode = x.tool;
@@ -174,4 +177,10 @@ export const visual = {
   },
 
   showLive(track) { setMode(track === 'kubernetes' ? 'kube' : 'docker'); },
+
+  /** Returns a function that shows what a command does, or null if there is no explanation for it. */
+  async explanationOf(cmd) {
+    const x = await explain(cmd);
+    return x && (() => showExplanation(x, {}));
+  },
 };

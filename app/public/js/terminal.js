@@ -53,19 +53,24 @@ function fit(tab) {
   sendSize(tab);
 }
 
+/** xterm notices one frame late that it has become visible. Fitted before that, it stops short of the prompt. */
+const refit = () => requestAnimationFrame(() => requestAnimationFrame(() => fit(active)));
+
 function addTab() {
   if (tabs.length >= MAX_TABS) return toast(`You can open up to ${MAX_TABS} terminals.`);
   counter += 1;
   const sid = counter === 1 ? 'main' : `t${counter}`;
   const term = new Terminal({
     fontFamily: 'ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace',
-    fontSize: 13,
+    fontSize: Number(getComputedStyle(document.documentElement).getPropertyValue('--term-font')) || 13,
     lineHeight: 1.25,
     cursorBlink: true,
     scrollback: 4000,
     theme: THEME,
     allowProposedApi: false,
   });
+  // Tab belongs to the shell. Shift+Tab leaves the terminal, or nobody gets out of it without a mouse.
+  term.attachCustomKeyEventHandler((e) => !(e.key === 'Tab' && e.shiftKey));
   const fitAddon = new FitAddon();
   term.loadAddon(fitAddon);
   const host = h('div', { class: 'term-host' });
@@ -110,7 +115,7 @@ function renderTabs() {
 export const terminal = {
   init() {
     addTab();
-    new ResizeObserver(() => fit(active)).observe($('#term-body'));
+    new ResizeObserver(refit).observe($('#term-body'));
     window.addEventListener('resize', () => fit(active));
   },
   /** Type a command at the prompt (the learner still presses Enter). */
@@ -120,5 +125,5 @@ export const terminal = {
     active.term.focus();
   },
   focus() { active?.term.focus(); },
-  refit() { requestAnimationFrame(() => fit(active)); },
+  refit,
 };

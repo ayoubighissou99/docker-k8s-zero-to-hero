@@ -1,5 +1,6 @@
 // Application shell: start-up, routing between the course map and a level,
 // the top bar (status, theme, lab menu) and the resizable panes.
+import { beforePage, layoutMenu, renderCompare } from './compare.js';
 import { openFiles } from './files.js';
 import { renderGallery } from './gallery.js';
 import { renderHome } from './home.js';
@@ -11,6 +12,8 @@ import { visual } from './visual/pane.js';
 
 let boot = null;
 let workspaceReady = false;
+let ui = { renderHome, openLevel, reloadLevel, currentLevel }; // the classic layout; start() may swap it
+const isFocus = () => document.documentElement.dataset.ui === 'focus';
 
 // ------------------------------------------------------------------ top bar
 function pills() {
@@ -55,12 +58,15 @@ function labMenu(anchor) {
     } },
     'sep',
     { heading: 'Layout' },
-    { label: 'Show all three panels', sub: 'Course, terminal and visuals', icon: 'expand', run: () => { $('#workspace').classList.remove('no-course', 'wide-visual'); bus.emit('layout'); } },
+    ...(isFocus() ? [{ label: 'Light or dark', icon: 'sun', run: () => $('#theme-btn').click() }]
+      : [{ label: 'Show all three panels', sub: 'Course, terminal and visuals', icon: 'expand', run: () => { $('#workspace').classList.remove('no-course', 'wide-visual'); bus.emit('layout'); } }]),
+    ...layoutMenu(),
     'sep',
     { heading: 'Course' },
     { label: 'Reset my progress', sub: 'Lock the levels again and forget scores', icon: 'replay', run: async () => {
       if (!(await confirmDialog({ title: 'Reset all progress?', text: 'Scores, completed lessons and unlocked levels are forgotten. This cannot be undone.', yes: 'Reset progress', kind: 'danger' }))) return;
       await post('/api/progress/reset');
+      try { localStorage.removeItem('zth-focus-place'); } catch { /* nothing was stored */ } // the screen the focus layout would come back to
       await refreshBoot();
       location.hash = '#/';
       route();
@@ -149,6 +155,7 @@ function crumbs(parts) {
 
 async function route() {
   const parts = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean);
+  if (await beforePage(parts)) return;
   const home = $('#home');
   const ws = $('#workspace');
   if (parts[0] === 'level' && parts[1]) {
@@ -170,7 +177,7 @@ async function route() {
     }
     terminal.refit();
     try {
-      await openLevel(id, { lessonId: parts[2] === 'lesson' ? decodeURIComponent(parts[3] || '') : null, exam: parts[2] === 'exam' });
+      await ui.openLevel(id, { lessonId: parts[2] === 'lesson' ? decodeURIComponent(parts[3] || '') : null, exam: parts[2] === 'exam' });
     } catch (e) {
       toast(e.message, 'bad');
       location.hash = '#/';
@@ -181,8 +188,9 @@ async function route() {
   home.hidden = false;
   crumbs(null);
   if (parts[0] === 'scenes' && parts[1]) return renderGallery(decodeURIComponent(parts[1]), parts[2]);
+  if (parts[0] === 'compare') return renderCompare(home);
   await refreshBoot();
-  renderHome(boot);
+  ui.renderHome(boot);
   document.title = 'Docker & Kubernetes: Zero to Hero';
 }
 
@@ -198,7 +206,7 @@ async function start() {
   bus.on('crumbs', (c) => { crumbs(c); document.title = `${c.level} · Zero to Hero`; });
   bus.on('layout', () => terminal.refit());
   bus.on('progress', () => refreshBoot().catch(() => {}));
-  bus.on('course-changed', async () => { await refreshBoot(); if (currentLevel() && !$('#workspace').hidden) reloadLevel(); else route(); });
+  bus.on('course-changed', async () => { await refreshBoot(); if (ui.currentLevel() && !$('#workspace').hidden) ui.reloadLevel(); else route(); });
 
   for (let attempt = 0; ; attempt++) {
     try { await refreshBoot(); break; } catch (e) {
@@ -206,6 +214,10 @@ async function start() {
       $('#home').hidden = false;
       await new Promise((r) => setTimeout(r, 1200));
     }
+  }
+  if (isFocus()) {
+    ui = await import('./focus/index.js');
+    ui.mount();
   }
   connectEvents();
   window.addEventListener('hashchange', route);

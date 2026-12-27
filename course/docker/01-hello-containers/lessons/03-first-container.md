@@ -40,7 +40,7 @@ scene:
       do:
         - set: {id: ctr, state: stopped, sub: exited}
 lab:
-  intro: "Type each command in the terminal in the middle (or click it to have it typed for you), then press **Enter**. The steps tick themselves off."
+  intro: "Type each command in the terminal (or click it to have it typed for you), then press **Enter**. The steps tick themselves off."
   setup: |
     docker rm -f $(docker ps -aq --filter ancestor=hello-world) 2>/dev/null || true
   steps:
@@ -55,7 +55,7 @@ lab:
         cmd: '^docker (container )?run\b.*\bhello-world\b'
         test: |
           docker ps -a --format '{{.Image}}' | grep -q '^hello-world'
-      note: "Read the message it printed: it lists the very steps Docker took. Now look at the right-hand panel: an image and a (stopped) container appeared."
+      note: "Read the message it printed: it lists the very steps Docker took. Now look at the live picture: an image and a (stopped) container appeared."
     - do: "List the containers that are running right now."
       predict:
         question: "A moment ago the `hello-world` container printed its message. Will `docker ps` list it?"
@@ -74,7 +74,7 @@ lab:
         cmd: '^docker (ps|container (ls|list)) .*(-[a-z]*a[a-z]*|--all)\b'
       note: "There it is, with the status `Exited (0)`. The `0` is the program's exit code: zero means it ended without an error. Docker also gave the container a random two-word name."
 ---
-Time to stop reading and start doing. This course gives you a real terminal connected to a private Docker engine. Nothing you do here can affect your own computer.
+In this lesson you run your first container yourself. This course gives you a real terminal connected to a private Docker engine. Nothing you do here can affect your own computer.
 
 ## The one command to remember
 
@@ -98,7 +98,7 @@ That single line does a surprising amount of work. Press **play** on the right t
 - **`docker`** (the *client*) is the command you type. It does almost nothing itself.
 - The **Docker engine** (also called the *daemon*) is a service that runs in the background and does the real work: downloading images, creating containers, starting and stopping them.
 
-You will see this split again and again, so the visual panel always shows *You → Docker engine*.
+You will see this split again and again: when this course explains a `docker` command, the picture usually starts with *You → Docker engine*.
 
 ## Seeing what exists
 
@@ -111,4 +111,4 @@ docker ps -a     # all containers, also the stopped ones
 
 > **Common mistake:** you run something, then `docker ps` shows an empty list, and you conclude that "it did not work". Usually the container did its job and stopped. `docker ps -a` tells the full story.
 
-Now do the lab below. When you run a command, the right-hand panel switches to a **live picture** and explains the command word by word.
+Now do the lab below. When you run a command, the **live picture** next to the terminal shows what changed, and it can explain the command word by word.

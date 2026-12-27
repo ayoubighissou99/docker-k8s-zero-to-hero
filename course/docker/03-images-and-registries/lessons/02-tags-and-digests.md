@@ -135,4 +135,4 @@ This name can only ever mean one exact image. Professionals use it to **pin** (f
 
 > **Analogy:** a tag is a sticker with a name on a parcel. The sender can move the sticker to another parcel. A digest describes what is *inside* the parcel, so it can never belong to a different one.
 
-Press **play** on the right to watch a tag move. In the lab you move one yourself.
+Press **play** on the right to watch a tag move. In the lab you move a tag yourself.
