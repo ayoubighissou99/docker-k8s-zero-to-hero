@@ -153,7 +153,7 @@ lab:
 
 Two causes explain most cases.
 
-**No endpoints.** The Service exists, but its selector matches no Pod. Usually it is a typing mistake in a label. The Cluster view on the right marks such a Service in red: **no Pods match**.
+**No endpoints.** The Service exists, but its selector matches no Pod. Usually it is a typing mistake in a label. In the lab, the **Cluster** view marks such a Service in red: **no Pods match**.
 
 **Endpoints, but the wrong port.** The selector is right, and the Cluster view shows `→ 2 pods`. But `targetPort` names a port on which the container does not listen, so the Pod itself refuses the connection.
 

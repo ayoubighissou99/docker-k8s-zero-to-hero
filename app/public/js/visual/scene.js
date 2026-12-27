@@ -306,6 +306,21 @@ export class ScenePlayer {
 
   play() { this.goto(0, { play: true }); }
 
+  /** Show step i as it looks when it is finished, without playing it. */
+  still(i) {
+    this.pause();
+    this.token++;
+    this.stage.classList.add('instant');
+    this.#reset();
+    for (const step of this.scene.steps.slice(0, i + 1)) this.#apply(step, false);
+    const focus = this.scene.steps[i].do.findLast((a) => a.focus)?.focus;
+    this.focus = focus ? new Set([].concat(focus)) : null;
+    this.#render();
+    void this.stage.offsetWidth;
+    this.stage.classList.remove('instant');
+    this.index = i;
+  }
+
   pause() {
     this.playing = false;
     clearTimeout(this.timer);

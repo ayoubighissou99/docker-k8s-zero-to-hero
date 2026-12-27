@@ -154,10 +154,10 @@ export function toast(text, kind = '') {
   setTimeout(() => el.remove(), 3600);
 }
 
-/** Modal dialog. Returns { close, body, el }. */
-export function modal({ title, body, actions = [], large = false, onClose }) {
+/** Modal dialog. Returns { close, body, el }. strict: only its own buttons close it. */
+export function modal({ title, body, actions = [], large = false, strict = false, onClose }) {
   const close = () => { scrim.remove(); document.removeEventListener('keydown', onKey); onClose?.(); };
-  const onKey = (e) => { if (e.key === 'Escape') close(); };
+  const onKey = (e) => { if (e.key === 'Escape' && !strict) close(); };
   const bodyEl = h('div', { class: 'modal-body' }, body);
   const box = h('div', { class: `modal ${large ? 'large' : ''}`, role: 'dialog', 'aria-modal': 'true', 'aria-label': title },
     h('div', { class: 'modal-head' }, h('h3', {}, title), h('button', { class: 'icon-btn', onclick: close, 'aria-label': 'Close', html: icon('x') })),
@@ -165,7 +165,7 @@ export function modal({ title, body, actions = [], large = false, onClose }) {
     actions.length ? h('div', { class: 'modal-foot' }, actions.map((a) =>
       h('button', { class: `btn ${a.kind || ''}`, onclick: async () => { if ((await a.run?.()) !== false) close(); } }, a.label))) : null,
   );
-  const scrim = h('div', { class: 'scrim', onmousedown: (e) => { if (e.target === scrim) close(); } }, box);
+  const scrim = h('div', { class: 'scrim', onmousedown: (e) => { if (e.target === scrim && !strict) close(); } }, box);
   $('#overlay-root').append(scrim);
   document.addEventListener('keydown', onKey);
   box.querySelector('.modal-foot .btn.primary, .modal-foot .btn')?.focus();

@@ -77,11 +77,11 @@ lab:
         cmd: '^(kubectl|k) describe (nodes?|no)[ /]k3d-lab-server-0\b'
       note: "The `Roles:` line contains `control-plane`. Further down, `Non-terminated Pods` lists what already runs on this node: the cluster's own helper programs. You will meet them in the lesson about namespaces."
 ---
-Enough theory. This course gives you a real cluster with three nodes, running inside your lab. Nothing you do to it can affect your own computer.
+This course gives you a real cluster with three nodes, running inside your lab. Nothing you do to it can affect your own computer.
 
 ## Start the cluster
 
-The cluster needs about 1 GB of memory, so it only runs when you ask for it. Press **Start the cluster** in the notice at the top of this page (the cluster menu in the top bar has the same button). When the top bar says **Cluster running**, you are ready.
+The cluster needs about 1 GB of memory, so it only runs when you ask for it. If the top bar still says **Cluster off**, click it and choose **Start the cluster**. When it says **Cluster running**, you are ready.
 
 ## `kubectl`: your remote control
 
@@ -114,4 +114,4 @@ In a company, a node is a physical server or a virtual machine. In this lab, eac
 
 That is only a trick to fit three "machines" on one laptop. From the inside it is a real cluster: three kubelets, one API server, and a scheduler that chooses between nodes.
 
-Do the lab now. When you run a `kubectl` command, the right-hand panel switches to the **Cluster** view: a live picture of your nodes, drawn as boxes.
+Do the lab now. When you run a `kubectl` command, the picture next to the terminal shows the **Cluster** view: your nodes, live, drawn as boxes.

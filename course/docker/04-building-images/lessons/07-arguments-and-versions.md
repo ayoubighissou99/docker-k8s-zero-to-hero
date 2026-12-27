@@ -186,7 +186,7 @@ docker build --build-arg VERSION=2.0 -t hello-app:2.0 ~/hello-app
 | Set on the command line with | `docker build --build-arg` | `docker run -e` |
 | Use it for | A version number, a choice made at build time | A setting the running app reads |
 
-A running app cannot read an `ARG`. To hand a value from the build to the app, copy it into an `ENV`, as in the two lines above: the `ARG` receives the value, the `ENV` keeps it.
+A running app cannot read an `ARG`. To hand a value from the build to the app, copy it into an `ENV`, as `ENV APP_VERSION=$VERSION` does: the `ARG` receives the value, the `ENV` keeps it.
 
 > **Warning:** never pass passwords as build arguments. Their values stay visible to everyone who has the image, in `docker history`. Level 8 shows the safe way.
 

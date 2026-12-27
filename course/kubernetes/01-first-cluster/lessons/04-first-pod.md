@@ -89,7 +89,7 @@ lab:
       wait: 60
       note: "Two Pods. Run `kubectl get pods -o wide` and compare the `NODE` column: the scheduler decides for each Pod separately, so they may be on different nodes."
 ---
-You have a cluster. Time to run something on it.
+You have a cluster. Time to run something on it. Kubernetes puts every container into a wrapper called a **Pod**, so you will run your first Pod.
 
 ## The Pod: the smallest thing Kubernetes runs
 
@@ -125,14 +125,14 @@ NAME   READY   STATUS              RESTARTS   AGE
 web    0/1     ContainerCreating   0          3s
 ```
 
+`READY` counts containers: `1/1` means one container is ready, out of one. `RESTARTS` counts how often the kubelet had to restart a container of the Pod. `STATUS` tells you which stage the Pod has reached:
+
 | `STATUS` | Meaning |
 | --- | --- |
 | `Pending` | The Pod is stored, but no node has been chosen yet |
 | `ContainerCreating` | A node was chosen; it is downloading the image and creating the container |
 | `Running` | The container has started |
 
-`READY` counts containers: `1/1` means one container is ready, out of one. `RESTARTS` counts how often the kubelet had to restart a container of the Pod.
-
 > **Good to know:** `docker ps` in the lab does not list your Pod's container. The container is started by the container runtime *inside* the node, and the lab's Docker engine only sees the three node containers themselves.
 
-Now run your first Pod, and watch it appear on a node in the **Cluster** view on the right.
+Now run your first Pod, and watch it appear on a node in the **Cluster** view.

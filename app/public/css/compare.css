@@ -1,0 +1,60 @@
+/* The layout comparison (js/compare.js). These rules do not depend on the
+   layout, so the questions look the same in both and favour neither. */
+
+.cmp-dot { width: 10px; height: 10px; flex: none; border-radius: 50%; background: #2f8cf0; }
+.cmp-dot.focus { background: #22a36b; }
+.cmp-badge { display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 14px; border-radius: 18px; background: var(--raise); color: var(--text); font-size: 15px; white-space: nowrap; }
+.cmp-badge:hover { text-decoration: none; }
+
+.cmp { max-width: 660px; margin: 0 auto; padding: 56px 24px 96px; font-size: 18px; line-height: 1.55; }
+[data-theme="light"] .cmp { --raise: #fff; }
+.cmp h1 { margin: 0 0 20px; font-size: 34px; line-height: 1.15; letter-spacing: -0.02em; text-wrap: balance; }
+.cmp p { margin: 0 0 16px; text-wrap: pretty; }
+.cmp ul { margin: 0 0 16px; padding-left: 22px; }
+.cmp li { margin: 8px 0; }
+.cmp-row { display: flex; flex-wrap: wrap; gap: 12px; margin: 28px 0; }
+.cmp-btn {
+  display: inline-flex; align-items: center; gap: 8px; min-height: 48px; padding: 0 22px; border: 0; border-radius: 12px;
+  background: var(--raise); color: var(--text); font-size: 17px; font-weight: 600; transition: transform 140ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.cmp-btn:hover { text-decoration: none; background: var(--line-2); }
+.cmp-btn:active { transform: scale(0.97); }
+.cmp-btn.primary { background: #1d6fe0; color: #fff; }
+.cmp-btn.primary:hover { background: #175fc4; }
+.cmp-reply { margin: 0 0 20px; padding: 18px 20px; border-radius: 12px; background: var(--code-bg); font: 15px/1.7 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* The question after a lesson. The frame is set here as well, because the
+   focus layout gives its other dialogs a different one. */
+.modal:has(.cmp-ease) { border-radius: 20px; }
+.modal:has(.cmp-ease) .modal-head { padding: 18px 20px 6px 24px; border: 0; }
+.modal:has(.cmp-ease) .modal-head h3 { font-size: 20px; }
+.modal:has(.cmp-ease) .modal-body { padding: 8px 24px 12px; }
+.modal:has(.cmp-ease) .modal-foot { padding: 8px 24px 20px; border: 0; }
+.modal:has(.cmp-ease) .modal-foot .btn { height: 44px; padding: 0 20px; font-size: 16px; }
+.cmp-ease { outline: none; }
+.modal-body .cmp-ease p { margin: 0 0 18px; color: var(--text); font-size: 20px; line-height: 1.4; }
+.cmp-seven { display: grid; grid-template-columns: repeat(7, 1fr); gap: 8px; }
+.cmp-seven button { min-height: 52px; padding: 0; border: 0; border-radius: 10px; background: var(--raise); color: var(--text); font-size: 18px; font-weight: 600; }
+.cmp-seven button:hover { background: var(--text); color: var(--bg); }
+.cmp-ends { display: flex; justify-content: space-between; margin-top: 8px; color: var(--muted); font-size: 16px; }
+
+/* The questions at the end. */
+.cmp fieldset { margin: 24px 0 40px; padding: 0; border: 0; }
+.cmp legend, .cmp-why { padding: 0; margin: 0 0 16px; font-size: 20px; font-weight: 600; line-height: 1.4; text-wrap: balance; }
+.cmp-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.cmp-cards label, .cmp-pick label { position: relative; cursor: pointer; }
+.cmp-cards input, .cmp-pick input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+.cmp-cards label > span { display: grid; gap: 14px; justify-items: center; padding: 22px 16px 18px; border-radius: 14px; background: var(--raise); font-weight: 600; }
+.cmp-cards label > span > span { display: inline-flex; align-items: center; gap: 10px; }
+.cmp-cards svg { width: 128px; height: 80px; fill: none; stroke: var(--muted); stroke-width: 1.25; stroke-linecap: round; stroke-linejoin: round; }
+.cmp-line { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 20px; padding: 10px 0; }
+.cmp-pick { display: inline-flex; padding: 3px; border-radius: 12px; background: var(--raise); }
+.cmp-pick label > span { display: grid; place-items: center; min-width: 76px; min-height: 42px; padding: 0 12px; border-radius: 9px; font-size: 16px; }
+/* A picked answer is dark, not blue: Blue is one of the answers. */
+.cmp-pick input:checked + span { background: var(--text); color: var(--bg); }
+.cmp-cards input:checked + span { box-shadow: inset 0 0 0 3px var(--text); }
+.cmp-cards input:checked + span svg { stroke: var(--text); }
+.cmp :is(.cmp-cards, .cmp-pick) input:focus-visible + span { outline: 3px solid var(--accent); outline-offset: 2px; }
+.cmp-why { display: block; margin: 0 0 28px; }
+.cmp-why textarea { display: block; width: 100%; margin-top: 12px; padding: 14px 16px; border: 1px solid var(--line-2); border-radius: 12px; background: var(--panel); color: var(--text); font: 400 18px/1.5 var(--sans); resize: vertical; }
+@media (max-width: 560px) { .cmp-cards { grid-template-columns: 1fr; } }

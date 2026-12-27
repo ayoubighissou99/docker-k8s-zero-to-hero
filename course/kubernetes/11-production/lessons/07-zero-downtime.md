@@ -45,7 +45,7 @@ lab:
     kubectl delete namespace zero --ignore-not-found >/dev/null 2>&1
     rm -rf ~/zero
   steps:
-    - do: "One manifest with the whole checklist. Read the comments: each number is one point of the list above. Then apply it."
+    - do: "One manifest with the whole checklist. Read the comments: each number is one point of the checklist in this lesson. Then apply it."
       file:
         path: zero/web.yaml
         content: |
@@ -245,7 +245,7 @@ Point 1 is the base of everything else: with a single Pod, every restart is an i
 
 ## The three that work together in a release
 
-During a rolling update, points 2, 3 and 4 form a chain. Press **play** on the right to watch it.
+During a rolling update, the readiness probe, `maxUnavailable: 0` and graceful shutdown form a chain. Press **play** on the right to watch it.
 
 - With `maxUnavailable: 0` and `maxSurge: 1`, the Deployment first **adds** a new Pod.
 - The Service sends traffic to the new Pod only when its **readiness probe** passes. Without a probe, a Pod counts as ready the moment its container starts.

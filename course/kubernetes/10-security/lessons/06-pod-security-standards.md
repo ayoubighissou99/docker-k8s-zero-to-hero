@@ -179,7 +179,7 @@ Kubernetes has a built-in check at that gate, named **Pod Security admission**. 
 | --- | --- |
 | `privileged` | Everything. This is the default, and it is right for system components |
 | `baseline` | Ordinary Pods. It blocks the known dangerous settings, such as privileged containers, the node's own network, or `hostPath` volumes |
-| `restricted` | Only hardened Pods: everything in `baseline`, plus the settings listed below |
+| `restricted` | Only hardened Pods: everything in `baseline`, plus four settings that every container must have |
 
 ## One label per namespace
 

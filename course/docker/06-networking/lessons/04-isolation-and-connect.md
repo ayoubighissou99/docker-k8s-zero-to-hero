@@ -145,4 +145,4 @@ docker network inspect back                                   # the members of o
 docker inspect -f '{{json .NetworkSettings.Networks}}' api    # the networks of one container
 ```
 
-The picture on the right shows the same facts: every container card carries one tag for each network it is on, with its address there.
+In the lab, the live picture shows the same facts: every container card carries one tag for each network it is on, with its address there.

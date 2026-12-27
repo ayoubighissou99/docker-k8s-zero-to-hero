@@ -109,7 +109,7 @@ docker run -d --name web --restart unless-stopped nginx
 | `no` (the default) | never |
 | `on-failure` | when its program ends with an error, that is, an exit code other than 0 |
 | `always` | whenever it stops by itself, whatever the exit code |
-| `unless-stopped` | like `always`; the difference shows only after an engine restart (see below) |
+| `unless-stopped` | like `always`; the difference shows only after an engine restart |
 
 > **Analogy:** a restart policy is the instruction you leave with a night guard. "If the machine stops, switch it on again" (`always`). "Only if it stopped because of a fault" (`on-failure`). "Do not touch it" (`no`).
 

@@ -25,9 +25,10 @@ app/server/                            Node.js server: API, terminal, live state
 app/public/                            the web app (plain JavaScript modules, no build step)
 app/public/js/explain/                 what each docker/kubectl command and option means
 app/public/js/visual/                  the right-hand panel: scenes, explainer, live views
+app/public/js/focus/                   the second layout, being compared (docs/EXPERIMENT.md)
 app/tools/                             validate-course, verify-course
 course/                                the course itself (YAML + Markdown)
-docs/                                  authoring guide, syllabus
+docs/                                  authoring guide, syllabus, layout comparison
 scripts/dev/verify-level.sh            runs a level's labs and exam tasks in a real lab
 ```
 

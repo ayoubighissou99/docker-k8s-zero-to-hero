@@ -132,7 +132,7 @@ docker port site
 
 ## Seeing the page
 
-In the terminal, `curl localhost:8080` prints the page as text. `localhost` means "this machine", which is the lab. To see the page as a browser draws it, use the **Preview** tab of the right-hand panel.
+In the terminal, `curl localhost:8080` prints the page as text. `localhost` means "this machine", which is the lab. To see the page as a browser draws it, use the **Preview** tab in the lab.
 
 ## Port conflicts
 

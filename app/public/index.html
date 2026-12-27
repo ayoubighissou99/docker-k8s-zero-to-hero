@@ -9,13 +9,16 @@
   <link rel="stylesheet" href="/vendor/xterm.css">
   <link rel="stylesheet" href="/css/app.css">
   <link rel="stylesheet" href="/css/visual.css">
+  <link rel="stylesheet" href="/css/focus.css">
+  <link rel="stylesheet" href="/css/compare.css">
   <script>
-    // Apply the saved theme before first paint to avoid a flash.
+    // Apply the saved theme and layout before first paint to avoid a flash.
     (function () {
-      var t = null;
-      try { t = localStorage.getItem('zth-theme'); } catch (e) {}
+      var t = null, ui = null;
+      try { t = localStorage.getItem('zth-theme'); ui = localStorage.getItem('zth-ui'); } catch (e) {}
       if (!t) t = window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
       document.documentElement.dataset.theme = t;
+      if (ui) document.documentElement.dataset.ui = ui;
     })();
   </script>
 </head>

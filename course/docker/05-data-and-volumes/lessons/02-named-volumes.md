@@ -142,6 +142,6 @@ A volume has its own life, separate from any container:
 
 ## Watch it in the live view
 
-As soon as you run a command in the lab, the panel on the right shows the live state of your lab. It has a **Volumes** section: each volume names the containers that mount it, and each container carries a small tag such as `notes → /data`.
+In the lab, the live picture next to the terminal has a **Volumes** section: each volume names the containers that mount it, and each container carries a small tag such as `notes → /data`.
 
 Keep an eye on it during this whole level. It answers the question "where is my data?" at a glance.

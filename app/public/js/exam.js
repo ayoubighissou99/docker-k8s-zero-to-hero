@@ -111,6 +111,7 @@ export function renderExam(root, level, { onChange }) {
       try {
         const res = await post('/api/exam/answer', { level: level.id, i, ...payload });
         if (res.error) { toast(res.error, 'bad'); return null; }
+        if (res.result) bus.emit('answer', { level: level.id, id: q.id, correct: res.result.correct });
         return res;
       } catch (e) {
         toast(e.message, 'bad');
